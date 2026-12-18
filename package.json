@@ -1,0 +1,83 @@
+{
+  "name": "beeclaw",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Local multi-Agent orchestration desktop app powered by Electron, React, SQLite, and Codex",
+  "homepage": "https://github.com/RDSunhy/BeeClaw#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RDSunhy/BeeClaw.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RDSunhy/BeeClaw/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "main": "./out/main/index.js",
+  "scripts": {
+    "predev": "node scripts/ensure-native-abi.mjs --target=electron",
+    "dev": "electron-vite dev",
+    "reset": "node scripts/reset-local-data.mjs",
+    "dev:reset": "node scripts/reset-local-data.mjs && npm run dev",
+    "prebuild": "node scripts/ensure-native-abi.mjs --target=electron",
+    "build": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "lint": "eslint .",
+    "pretest": "node scripts/ensure-native-abi.mjs --target=node",
+    "test": "vitest run",
+    "pretest:e2e": "node scripts/ensure-native-abi.mjs --target=electron",
+    "test:e2e": "playwright test",
+    "rebuild:electron": "electron-rebuild -f -w better-sqlite3",
+    "rebuild:node": "npm rebuild better-sqlite3",
+    "dist:prepare": "node scripts/prepare-build-resources.mjs",
+    "dist:mac": "node scripts/run-dist.mjs --mac",
+    "dist:win": "node scripts/run-dist.mjs --win",
+    "dist:all": "node scripts/run-dist.mjs --all"
+  },
+  "dependencies": {
+    "@git-diff-view/react": "^0.1.8",
+    "@openai/codex": "0.172.0",
+    "@radix-ui/react-dialog": "^1.1.14",
+    "@radix-ui/react-dropdown-menu": "^2.1.15",
+    "@radix-ui/react-popover": "^1.1.14",
+    "@radix-ui/react-select": "^2.2.5",
+    "@radix-ui/react-switch": "^1.2.5",
+    "@radix-ui/react-tabs": "^1.1.12",
+    "better-sqlite3": "^11.9.0",
+    "electron-updater": "^6.8.11",
+    "lucide-react": "^0.511.0",
+    "mermaid": "^13.0.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "shiki": "^3.4.2",
+    "zod": "^3.24.2",
+    "zustand": "^5.0.4"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^3.7.2",
+    "@eslint/js": "^9.25.1",
+    "@playwright/test": "^1.52.0",
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.15.3",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12",
+    "electron-vite": "^3.1.0",
+    "eslint": "^9.25.1",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.20",
+    "globals": "^17.0.0",
+    "playwright": "^1.52.0",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.31.1",
+    "vitest": "^3.1.2"
+  }
+}

@@ -1,0 +1,47 @@
+# Dependencies & Build Outputs
+node_modules/
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# Test & Coverage Artifacts
+test-results/
+playwright-report/
+coverage/
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.crt
+*.cer
+*.mobileprovision
+
+# Local Databases, Logs, Backups & Crash Dumps
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+*.log
+logs/
+*.dmp
+*.beeclaw-backup.json
+.beeclaw-*
+
+# Local Agent & Editor Tooling
+.agents/mcp_config.json
+.codegraph/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# OS Files
+.DS_Store
+Thumbs.db

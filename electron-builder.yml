@@ -1,0 +1,46 @@
+appId: com.beeclaw.app
+productName: BeeClaw
+npmRebuild: true
+afterPack: scripts/after-pack.mjs
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**/*
+  - package.json
+asarUnpack:
+  - node_modules/better-sqlite3/**/*
+  - node_modules/@openai/codex/**/*
+  - node_modules/@openai/codex-*/**/*
+extraResources:
+  - from: resources/hook-guard.cjs
+    to: hook-guard.cjs
+mac:
+  category: public.app-category.developer-tools
+  icon: build/icon.icns
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  target:
+    - dmg
+    - zip
+win:
+  icon: build/icon.ico
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+publish:
+  provider: github
+  owner: RDSunhy
+  repo: BeeClaw
