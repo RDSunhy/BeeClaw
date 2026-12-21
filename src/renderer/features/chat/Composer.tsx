@@ -1,7 +1,21 @@
 import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowUp, AtSign, FolderOpen, Plus, Settings, ShieldCheck, Square } from 'lucide-react';
+import {
+  ArrowUp,
+  AtSign,
+  Check,
+  ChevronDown,
+  FolderGit2,
+  FolderOpen,
+  GitBranch,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Square,
+} from 'lucide-react';
+import type { DispatchConfirmMode, WorkspaceMode } from '@shared/domain';
 import { AttachmentBar } from '@renderer/components/common/AttachmentBar';
 import { Button } from '@renderer/components/ui/Button';
+import { Popover } from '@renderer/components/ui/Popover';
 import { useChatStore, addPasteChipToDraft } from '@renderer/stores/use-chat-store';
 import { useDrawerStore } from '@renderer/stores/use-drawer-store';
 import { useOverlayStore } from '@renderer/stores/use-overlay-store';
@@ -18,10 +32,57 @@ interface ComposerProps {
 
 const MENTION_PATTERN = /(?:^|\s)@([^\s@]*)$/;
 
+const CONFIRM_MODE_OPTIONS: Array<{
+  value: DispatchConfirmMode;
+  shortLabel: string;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'always',
+    shortLabel: '总是',
+    label: '总是确认',
+    description: '每次派单前必弹 CARD-02 确认流程',
+  },
+  {
+    value: 'smart',
+    shortLabel: '智能',
+    label: '智能判断',
+    description: '复杂拆单或有歧义时弹确认卡，明确小改动直接执行',
+  },
+  {
+    value: 'auto',
+    shortLabel: '直接',
+    label: '直接执行',
+    description: '意图清晰直接派发执行',
+  },
+];
+
+const WORKSPACE_MODE_OPTIONS: Array<{
+  value: WorkspaceMode;
+  shortLabel: string;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'direct',
+    shortLabel: '直改',
+    label: '主工作区直改',
+    description: '直接在当前分支修改，适合单需求（零分支负担）',
+  },
+  {
+    value: 'worktree',
+    shortLabel: 'Worktree',
+    label: '独立 Worktree',
+    description: '为新需求创建独立分支与目录，适合多需求并行或大重构',
+  },
+];
+
 export function Composer({ composerInputRef }: ComposerProps) {
   const activeProject = useWorkspaceStore((s) => s.activeProject);
   const engineHealth = useWorkspaceStore((s) => s.engineHealth);
   const pickProjectFolder = useWorkspaceStore((s) => s.pickProjectFolder);
+  const updateProject = useWorkspaceStore((s) => s.updateProject);
 
   const roles = useSettingsStore((s) => s.roles);
   const settings = useSettingsStore((s) => s.settings);
@@ -48,6 +109,16 @@ export function Composer({ composerInputRef }: ComposerProps) {
 
   const [isDragging, setIsDragging] = useState(false);
   const [selectedMentionIdx, setSelectedMentionIdx] = useState(0);
+  const [confirmMenuOpen, setConfirmMenuOpen] = useState(false);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+
+  const currentConfirmOption =
+    CONFIRM_MODE_OPTIONS.find((opt) => opt.value === settings.dispatchConfirmMode) ??
+    CONFIRM_MODE_OPTIONS[0];
+  const activeWorkspaceMode: WorkspaceMode = activeProject?.defaultWorkspaceMode ?? 'direct';
+  const currentWorkspaceOption =
+    WORKSPACE_MODE_OPTIONS.find((opt) => opt.value === activeWorkspaceMode) ??
+    WORKSPACE_MODE_OPTIONS[0];
 
   const isRouterReady = Boolean(engineHealth?.routerReady);
   const isGated = !activeProject || !isRouterReady || !activeSessionId;
@@ -426,38 +497,141 @@ export function Composer({ composerInputRef }: ComposerProps) {
               <AtSign className="w-3.5 h-3.5 shrink-0" />
               <span>角色</span>
             </button>
-            <button
-              type="button"
-              data-testid="composer-confirm-mode-toggle"
-              title={
-                settings.dispatchConfirmMode === 'always'
-                  ? '当前：总是先确认（点击切换为直接执行）'
-                  : settings.dispatchConfirmMode === 'auto'
-                    ? '当前：直接执行（点击切换为总是先确认）'
-                    : '当前：智能按需确认（点击切换为总是先确认）'
+            <Popover
+              open={confirmMenuOpen}
+              onOpenChange={setConfirmMenuOpen}
+              side="top"
+              align="start"
+              widthClass="w-[19rem]"
+              trigger={
+                <button
+                  type="button"
+                  data-testid="composer-confirm-mode-toggle"
+                  title={`当前派单确认策略：${currentConfirmOption.label}`}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.74rem] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    settings.dispatchConfirmMode === 'always'
+                      ? 'bg-brand-primary-tint text-brand-primary'
+                      : settings.dispatchConfirmMode === 'smart'
+                        ? 'bg-tint-info text-status-info'
+                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>确认: {currentConfirmOption.shortLabel}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                </button>
               }
-              onClick={() => {
-                const nextMode =
-                  settings.dispatchConfirmMode === 'always' ? 'auto' : 'always';
-                void updateSettings({ dispatchConfirmMode: nextMode });
-              }}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.74rem] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                settings.dispatchConfirmMode === 'always'
-                  ? 'bg-brand-primary-tint text-brand-primary'
-                  : settings.dispatchConfirmMode === 'smart'
-                    ? 'bg-tint-info text-status-info'
-                    : 'text-text-muted hover:text-text-primary hover:bg-bg-hover'
-              }`}
             >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {settings.dispatchConfirmMode === 'always'
-                  ? '确认流程：开'
-                  : settings.dispatchConfirmMode === 'smart'
-                    ? '确认流程：智能'
-                    : '确认流程：关'}
-              </span>
-            </button>
+              <div role="menu" aria-label="派单前确认策略" className="flex flex-col gap-0.5">
+                {CONFIRM_MODE_OPTIONS.map((opt) => {
+                  const selected = settings.dispatchConfirmMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      data-testid={`composer-confirm-option-${opt.value}`}
+                      onClick={() => {
+                        setConfirmMenuOpen(false);
+                        void updateSettings({ dispatchConfirmMode: opt.value });
+                      }}
+                      className={`w-full text-left rounded-[0.5rem] px-2.5 py-2 flex items-start gap-2 cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-brand-primary-tint/70 text-text-primary'
+                          : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                      }`}
+                    >
+                      <span className="w-3.5 h-3.5 mt-0.5 shrink-0 flex items-center justify-center text-brand-primary">
+                        {selected ? <Check className="w-3.5 h-3.5" /> : null}
+                      </span>
+                      <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <span className="text-[0.8rem] font-semibold text-text-primary leading-tight">
+                          {opt.label}
+                        </span>
+                        <span className="text-[0.72rem] text-text-muted leading-snug">
+                          {opt.description}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </Popover>
+
+            <Popover
+              open={workspaceMenuOpen}
+              onOpenChange={setWorkspaceMenuOpen}
+              side="top"
+              align="start"
+              widthClass="w-[19.5rem]"
+              trigger={
+                <button
+                  type="button"
+                  data-testid="composer-workspace-mode-toggle"
+                  disabled={!activeProject}
+                  title={
+                    activeProject
+                      ? `当前项目默认工作区模式：${currentWorkspaceOption.label}`
+                      : '请先选择项目'
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.74rem] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                    activeWorkspaceMode === 'worktree'
+                      ? 'bg-tint-info text-status-info'
+                      : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'
+                  }`}
+                >
+                  {activeWorkspaceMode === 'worktree' ? (
+                    <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <FolderGit2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>工作区: {currentWorkspaceOption.shortLabel}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                </button>
+              }
+            >
+              <div role="menu" aria-label="默认工作区模式" className="flex flex-col gap-0.5">
+                {WORKSPACE_MODE_OPTIONS.map((opt) => {
+                  const selected = activeWorkspaceMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      data-testid={`composer-workspace-option-${opt.value}`}
+                      onClick={() => {
+                        setWorkspaceMenuOpen(false);
+                        if (activeProject) {
+                          void updateProject({
+                            projectId: activeProject.id,
+                            defaultWorkspaceMode: opt.value,
+                          });
+                        }
+                      }}
+                      className={`w-full text-left rounded-[0.5rem] px-2.5 py-2 flex items-start gap-2 cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-brand-primary-tint/70 text-text-primary'
+                          : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                      }`}
+                    >
+                      <span className="w-3.5 h-3.5 mt-0.5 shrink-0 flex items-center justify-center text-brand-primary">
+                        {selected ? <Check className="w-3.5 h-3.5" /> : null}
+                      </span>
+                      <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <span className="text-[0.8rem] font-semibold text-text-primary leading-tight">
+                          {opt.label}
+                        </span>
+                        <span className="text-[0.72rem] text-text-muted leading-snug">
+                          {opt.description}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </Popover>
           </div>
 
           {isResponding ? (

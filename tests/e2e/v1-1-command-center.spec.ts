@@ -124,7 +124,7 @@ test.describe('BeeClaw v1.1 Command Center End-to-End Verification', () => {
       expect(setup.confirmMode).toBe('always');
 
       await page.reload();
-      await expect(page.getByTestId('composer-confirm-mode-toggle')).toContainText('确认流程：开', {
+      await expect(page.getByTestId('composer-confirm-mode-toggle')).toContainText('确认: 总是', {
         timeout: 15_000,
       });
 
@@ -222,7 +222,8 @@ test.describe('BeeClaw v1.1 Command Center End-to-End Verification', () => {
       // Test @UI分析师 HTML deliverable preview -> sandbox="allow-scripts" iframe
       await page.getByTestId('settings-back-btn').click();
       await page.getByTestId('composer-confirm-mode-toggle').click();
-      await expect(page.getByTestId('composer-confirm-mode-toggle')).toContainText('确认流程：关');
+      await page.getByTestId('composer-confirm-option-auto').click();
+      await expect(page.getByTestId('composer-confirm-mode-toggle')).toContainText('确认: 直接');
 
       await page.getByTestId('composer-textarea').fill('@UI分析师 设计结算页 HTML 原型');
       await page.getByTestId('btn-send-chat').click();
