@@ -257,7 +257,7 @@ export function ChatPane({ composerInputRef }: ChatPaneProps) {
         onScroll={handleStreamScroll}
         className="flex-1 overflow-y-auto px-5 py-6 relative"
       >
-        <div className="w-full max-w-[48rem] mx-auto flex flex-col gap-4 min-h-full">
+        <div className="w-full max-w-[48rem] min-w-0 mx-auto flex flex-col gap-4 min-h-full">
         {pageMeta?.hasMore ? (
           <div className="flex justify-center">
             <Button
@@ -339,9 +339,9 @@ export function ChatPane({ composerInputRef }: ChatPaneProps) {
 
           if (msg.kind === 'user') {
             return (
-              <div key={msg.id} data-message-id={msg.id} className="flex justify-end">
+              <div key={msg.id} data-message-id={msg.id} className="flex justify-end min-w-0">
                 <div
-                  className={`max-w-[36rem] px-4 py-2.5 rounded-[1.125rem] bg-bg-inset border border-border-subtle text-text-primary flex flex-col gap-1.5 ${highlightClass}`}
+                  className={`min-w-0 max-w-[min(36rem,100%)] overflow-hidden px-4 py-2.5 rounded-[1.125rem] bg-bg-inset border border-border-subtle text-text-primary flex flex-col gap-1.5 ${highlightClass}`}
                 >
                   {msg.attachments ? (
                     <AttachmentBar
@@ -351,7 +351,9 @@ export function ChatPane({ composerInputRef }: ChatPaneProps) {
                       pastes={msg.attachments.pastes}
                     />
                   ) : null}
-                  <div className="whitespace-pre-wrap text-[0.88rem] leading-relaxed">{msg.contentText}</div>
+                  <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0 text-[0.88rem] leading-relaxed">
+                    {msg.contentText}
+                  </div>
                 </div>
               </div>
             );
@@ -363,7 +365,7 @@ export function ChatPane({ composerInputRef }: ChatPaneProps) {
                 key={msg.id}
                 data-message-id={msg.id}
                 data-testid="chat-system-notice"
-                className={`mx-auto px-3 py-1 rounded-full bg-bg-inset border border-border-subtle text-[0.75rem] text-text-muted ${highlightClass}`}
+                className={`mx-auto max-w-full px-3 py-1 rounded-full bg-bg-inset border border-border-subtle text-[0.75rem] text-text-muted break-words [overflow-wrap:anywhere] ${highlightClass}`}
               >
                 {msg.contentText}
               </div>
@@ -918,7 +920,7 @@ export function ChatPane({ composerInputRef }: ChatPaneProps) {
                 key={msg.id}
                 data-message-id={msg.id}
                 data-testid={`router-msg-${msg.id}`}
-                className={`px-3 py-2 rounded-[0.55rem] bg-bg-inset border border-border-subtle flex flex-col gap-1.5 ${highlightClass}`}
+                className={`min-w-0 px-3 py-2 rounded-[0.55rem] bg-bg-inset border border-border-subtle flex flex-col gap-1.5 ${highlightClass}`}
               >
                 {msg.thought ? <RouterThoughtBlock thought={msg.thought} /> : null}
                 {msg.contentText ? (
@@ -947,7 +949,7 @@ export function ChatPane({ composerInputRef }: ChatPaneProps) {
               key={msg.id}
               data-message-id={msg.id}
               data-testid={`router-msg-${msg.id}`}
-              className={`px-1 py-1 flex flex-col gap-2 ${highlightClass}`}
+              className={`min-w-0 px-1 py-1 flex flex-col gap-2 ${highlightClass}`}
             >
               <div className="text-[0.75rem] font-semibold text-text-muted">{routerTitle}</div>
               <RouterThoughtBlock thought={msg.thought} />

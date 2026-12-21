@@ -196,7 +196,7 @@ function CodeBlock({
 
   if (!isBlock) {
     return (
-      <code className="mono px-1 py-0.5 rounded-[0.25rem] bg-bg-inset border border-border-subtle text-[0.82em]">
+      <code className="mono px-1 py-0.5 rounded-[0.25rem] bg-bg-inset border border-border-subtle text-[0.82em] break-words [overflow-wrap:anywhere]">
         {children}
       </code>
     );
@@ -257,7 +257,7 @@ export function MarkdownView({
 
   return (
     <div
-      className={`text-text-primary break-words ${containerSizeClass} ${className}`}
+      className={`text-text-primary min-w-0 break-words [overflow-wrap:anywhere] ${containerSizeClass} ${className}`}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
@@ -335,7 +335,7 @@ export function MarkdownView({
               href={href}
               target="_blank"
               rel="noreferrer"
-              className="text-brand-primary underline underline-offset-2 hover:opacity-85"
+              className="text-brand-primary underline underline-offset-2 hover:opacity-85 break-words [overflow-wrap:anywhere]"
             >
               {children}
             </a>

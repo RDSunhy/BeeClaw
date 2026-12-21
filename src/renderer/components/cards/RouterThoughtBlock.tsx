@@ -75,7 +75,9 @@ export function RouterThoughtBlock({ thought }: RouterThoughtBlockProps) {
       {expanded ? (
         <div className="ml-2 mt-1 pl-3 border-l-2 border-border-strong py-1 flex flex-col gap-1.5 text-text-secondary">
           {hasReasoning ? (
-            <div className="whitespace-pre-wrap leading-relaxed">{thought.reasoningText}</div>
+            <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0 leading-relaxed">
+              {thought.reasoningText}
+            </div>
           ) : null}
           {hasTools ? (
             <div className="flex flex-col gap-1">

@@ -240,7 +240,9 @@ export function RouterConfirmCard({
     >
       <div className="text-[0.88rem] font-medium text-text-primary">{payload.summary}</div>
       {payload.rationale ? (
-        <div className="text-[0.78rem] text-text-muted whitespace-pre-wrap">{payload.rationale}</div>
+        <div className="text-[0.78rem] text-text-muted whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0">
+          {payload.rationale}
+        </div>
       ) : null}
 
       {payload.plannedRequirements.map((requirement, reqIdx) => {
@@ -340,7 +342,7 @@ export function RouterConfirmCard({
                 {conflictHint}
               </div>
             ) : null}
-            <div className="text-[0.78rem] text-text-secondary whitespace-pre-wrap">
+            <div className="text-[0.78rem] text-text-secondary whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0">
               {requirement.initialBrief}
             </div>
 

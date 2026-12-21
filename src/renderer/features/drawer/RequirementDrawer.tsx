@@ -1300,7 +1300,7 @@ export function RequirementDrawer({ embedded = false }: { embedded?: boolean } =
                           ) : null}
 
                           {selectedStage.outputSummary ? (
-                            <div className="text-[0.8rem] text-text-secondary whitespace-pre-wrap">
+                            <div className="text-[0.8rem] text-text-secondary whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0">
                               {selectedStage.outputSummary}
                             </div>
                           ) : null}
@@ -1389,7 +1389,7 @@ export function RequirementDrawer({ embedded = false }: { embedded?: boolean } =
                             ) : null
                           }
                         >
-                          <div className="whitespace-pre-wrap text-[0.78rem] text-text-primary">
+                          <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0 text-[0.78rem] text-text-primary">
                             {req.sourceUserText}
                           </div>
                         </CollapsibleBlock>
@@ -1453,7 +1453,7 @@ export function RequirementDrawer({ embedded = false }: { embedded?: boolean } =
                           if (ev.eventType === 'thinking') {
                             return (
                               <CollapsibleBlock key={ev.id} title="思考过程">
-                                <div className="whitespace-pre-wrap">
+                                <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0">
                                   {String(ev.payload.text ?? '')}
                                 </div>
                               </CollapsibleBlock>
@@ -1479,7 +1479,7 @@ export function RequirementDrawer({ embedded = false }: { embedded?: boolean } =
                                   ) : null
                                 }
                               >
-                                <pre className="mono m-0 whitespace-pre-wrap text-[0.76rem]">
+                                <pre className="mono m-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0 text-[0.76rem]">
                                   {String(ev.payload.output ?? '')}
                                 </pre>
                               </CollapsibleBlock>
