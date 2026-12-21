@@ -10,6 +10,7 @@ import type { EngineModelInfo, TokenUsageSnapshot } from '@shared/domain';
 import { ActiveProcessRegistry, killProcessTree } from '@main/guardrail/process-tree-killer';
 import { redactText } from '@main/logging/redaction';
 import type { AgentEvent, AgentLaunchConfig, AgentTurnHandle, AgentTurnInput } from './agent-adapter';
+import { resolveEffectivePath, writeEnvPathValue } from './shell-path';
 
 const execFileAsync = promisify(execFile);
 
@@ -250,12 +251,32 @@ export function resolveCodexBinary(options?: {
   };
 }
 
+export function probeCodexEnv(options?: {
+  baseEnv?: NodeJS.ProcessEnv;
+  extraPath?: string;
+  platform?: NodeJS.Platform;
+  cachedShellPath?: string | null;
+  homeDir?: string;
+}): NodeJS.ProcessEnv {
+  const env = stripApiKeyEnvVars(options?.baseEnv ?? process.env);
+  const resolved = resolveEffectivePath({
+    baseEnv: env,
+    extraPath: options?.extraPath,
+    platform: options?.platform,
+    cachedShellPath: options?.cachedShellPath,
+    homeDir: options?.homeDir,
+  });
+  writeEnvPathValue(env, resolved.effectivePath, options?.platform);
+  return env;
+}
+
 export async function probeCodexVersion(
   executablePath: string,
+  options?: { extraPath?: string },
 ): Promise<CodexVersionCheckResult> {
   try {
     const { stdout, stderr } = await execFileAsync(executablePath, ['--version'], {
-      env: stripApiKeyEnvVars(process.env),
+      env: probeCodexEnv({ extraPath: options?.extraPath }),
       timeout: 5000,
       maxBuffer: 256 * 1024,
     });
@@ -288,13 +309,14 @@ async function withCodexAppServer<T>(
     executablePath: string;
     codexHome: string;
     timeoutMs?: number;
+    extraPath?: string;
     operationName: string;
   },
   handler: (sendRequest: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>) => Promise<T>,
 ): Promise<T> {
   const timeoutMs = options.timeoutMs ?? 8000;
   const env = {
-    ...stripApiKeyEnvVars(process.env),
+    ...probeCodexEnv({ extraPath: options.extraPath }),
     CODEX_HOME: options.codexHome,
   };
 
@@ -435,6 +457,7 @@ export async function probeCodexAccount(options: {
   executablePath: string;
   codexHome: string;
   timeoutMs?: number;
+  extraPath?: string;
 }): Promise<CodexAccountProbeResult> {
   return withCodexAppServer(
     { ...options, operationName: 'account/read' },
@@ -469,6 +492,7 @@ export async function probeCodexModels(options: {
   executablePath: string;
   codexHome: string;
   timeoutMs?: number;
+  extraPath?: string;
 }): Promise<EngineModelInfo[]> {
   return withCodexAppServer(
     { ...options, operationName: 'model/list' },
@@ -539,13 +563,23 @@ export function buildSanitizedCodexEnv(options: {
   baseEnv?: NodeJS.ProcessEnv;
   managedCodexHome: string;
   turnId: string;
+  extraPath?: string;
+  platform?: NodeJS.Platform;
+  cachedShellPath?: string | null;
+  homeDir?: string;
   mcpToken?: string;
   guardrailUrl?: string;
   guardrailToken?: string;
   envTags?: Record<string, string>;
   scratchTempDir?: string;
 }): NodeJS.ProcessEnv {
-  const env = stripApiKeyEnvVars(options.baseEnv ?? process.env);
+  const env = probeCodexEnv({
+    baseEnv: options.baseEnv,
+    extraPath: options.extraPath,
+    platform: options.platform,
+    cachedShellPath: options.cachedShellPath,
+    homeDir: options.homeDir,
+  });
   for (const key of Object.keys(env)) {
     if (
       /^npm_/i.test(key) ||
@@ -906,6 +940,7 @@ export class CodexProcessRunner {
     config: AgentLaunchConfig;
     input: AgentTurnInput;
     managedCodexHome: string;
+    extraPath?: string;
     mcpToken?: string;
     guardrailToken?: string;
     turnId?: string;
@@ -923,6 +958,7 @@ export class CodexProcessRunner {
     const env = buildSanitizedCodexEnv({
       managedCodexHome: params.managedCodexHome,
       turnId,
+      extraPath: params.extraPath,
       mcpToken: params.mcpToken,
       guardrailUrl: params.config.guardrailSocketUrl,
       guardrailToken: params.guardrailToken,

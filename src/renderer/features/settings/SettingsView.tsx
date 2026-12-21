@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronRight,
   Download,
   FolderOpen,
   RefreshCw,
@@ -22,6 +24,7 @@ import {
   parseFontScaleInput,
 } from '@shared/constants';
 import type { EngineType, MemoryType, PatternType, RoleDto, WorkspaceMode } from '@shared/domain';
+import type { EffectivePathDiagnosticsDto } from '@shared/ipc';
 import { ErrorBoundary } from '@renderer/components/common/ErrorBoundary';
 import { Button } from '@renderer/components/ui/Button';
 import { ConfirmDialog } from '@renderer/components/ui/ConfirmDialog';
@@ -277,6 +280,27 @@ export function SettingsView() {
     () => parseFontScaleInput(settings.fontScale) ?? FONT_SCALE_DEFAULT,
   );
   const [removeProjConfirm, setRemoveProjConfirm] = useState(false);
+  const [effectivePathExpanded, setEffectivePathExpanded] = useState(false);
+  const [effectivePathInfo, setEffectivePathInfo] = useState<EffectivePathDiagnosticsDto | null>(null);
+  const [effectivePathLoading, setEffectivePathLoading] = useState(false);
+
+  const loadEffectivePathDiagnostics = async () => {
+    setEffectivePathLoading(true);
+    try {
+      const res = await window.beeclaw.getEffectivePath();
+      if (res.ok) {
+        setEffectivePathInfo(res.data);
+      }
+    } finally {
+      setEffectivePathLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (settingsTab === 'router') {
+      void loadEffectivePathDiagnostics();
+    }
+  }, [settingsTab, settings.extraPath]);
 
   useEffect(() => {
     setDraftFontScale(parseFontScaleInput(settings.fontScale) ?? FONT_SCALE_DEFAULT);
@@ -855,6 +879,112 @@ export function SettingsView() {
                     <div className="rounded-[0.45rem] bg-bg-inset border border-border-subtle px-2.5 py-1.5 text-[0.73rem] text-text-muted mono">
                       安全边界由 Main 强制生成：--sandbox / --cd / --model / approval_policy=&quot;never&quot;
                     </div>
+                  </SettingRow>
+
+                  <SettingRow
+                    column
+                    title="附加 CLI 搜索路径（选填）"
+                    help="补充未写入系统 Shell 配置的自定义工具目录（如 codegraph、adb、node 等），支持多行或当前系统路径分隔符（macOS/Linux 用 :，Windows 用 ;）。有效目录将前置合并至 PATH。"
+                  >
+                    <DebouncedTextarea
+                      rows={2}
+                      data-testid="settings-extra-path-input"
+                      value={settings.extraPath}
+                      onCommit={(val) => commitSilentSettings({ extraPath: val })}
+                      placeholder={
+                        effectivePathInfo?.platform === 'win32'
+                          ? '例如：C:\\Tools\\codegraph\\bin 或多行输入多个目录'
+                          : '例如：/opt/custom/bin 或 ~/.custom-tools/bin（支持多行或冒号分隔）'
+                      }
+                      className="mono text-[0.78rem]"
+                    />
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        data-testid="settings-effective-path-toggle"
+                        aria-expanded={effectivePathExpanded}
+                        onClick={() => {
+                          const next = !effectivePathExpanded;
+                          setEffectivePathExpanded(next);
+                          if (next) {
+                            void loadEffectivePathDiagnostics();
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 text-[0.75rem] text-text-secondary hover:text-text-primary cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        {effectivePathExpanded ? (
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          查看当前生效 PATH
+                          {effectivePathInfo ? `（共 ${effectivePathInfo.entries.length} 个目录）` : ''}
+                        </span>
+                      </button>
+                      {effectivePathExpanded ? (
+                        <button
+                          type="button"
+                          onClick={() => void loadEffectivePathDiagnostics()}
+                          disabled={effectivePathLoading}
+                          className="inline-flex items-center gap-1 text-[0.72rem] text-text-muted hover:text-text-primary cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3 h-3 shrink-0 ${effectivePathLoading ? 'animate-spin' : ''}`} />
+                          <span>刷新</span>
+                        </button>
+                      ) : null}
+                    </div>
+                    {effectivePathExpanded && effectivePathInfo ? (
+                      <div
+                        data-testid="settings-effective-path-panel"
+                        className="rounded-[0.45rem] bg-bg-inset border border-border-subtle p-2.5 flex flex-col gap-2 text-[0.73rem]"
+                      >
+                        <div className="flex items-center gap-2 flex-wrap text-text-secondary">
+                          <span className="font-medium text-text-primary whitespace-nowrap shrink-0">
+                            {effectivePathInfo.platform === 'win32'
+                              ? 'Windows'
+                              : effectivePathInfo.platform === 'darwin'
+                                ? 'macOS'
+                                : effectivePathInfo.platform}
+                          </span>
+                          <span>·</span>
+                          <span>
+                            {effectivePathInfo.platform === 'win32'
+                              ? '系统 Path + 常见工具目录兜底'
+                              : effectivePathInfo.shellPathFound
+                                ? `已继承 ${effectivePathInfo.shellUsed ?? '登录 Shell'} PATH`
+                                : '未读取到登录 Shell PATH（已启用常见工具目录兜底）'}
+                          </span>
+                          {effectivePathInfo.extraEntriesApplied.length > 0 ? (
+                            <>
+                              <span>·</span>
+                              <span className="text-status-success whitespace-nowrap shrink-0">
+                                已前置 {effectivePathInfo.extraEntriesApplied.length} 个附加目录
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
+                        {effectivePathInfo.extraEntriesMissing.length > 0 ? (
+                          <div className="rounded-[0.38rem] border border-status-warning/40 bg-tint-warning px-2 py-1 text-status-warning">
+                            以下附加目录不存在，已跳过：{effectivePathInfo.extraEntriesMissing.join('，')}
+                          </div>
+                        ) : null}
+                        <div className="max-h-[10rem] overflow-y-auto rounded-[0.38rem] bg-bg-surface border border-border-subtle p-2 mono text-[0.72rem] text-text-secondary flex flex-col gap-0.5">
+                          {effectivePathInfo.entries.length > 0 ? (
+                            effectivePathInfo.entries.map((entry, idx) => (
+                              <div key={`${entry}-${idx}`} className="flex items-start gap-2 min-w-0">
+                                <span className="text-text-muted select-none w-[1.4rem] text-right shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span className="break-all min-w-0">{entry}</span>
+                              </div>
+                            ))
+                          ) : (
+                            <span className="text-text-muted">当前未检测到有效 PATH 目录</span>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
                   </SettingRow>
                 </SettingGroup>
 

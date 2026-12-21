@@ -26,6 +26,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 const api: BeeclawApi = {
   bootstrap: () => ipcRenderer.invoke(IPC_CHANNELS.APP_BOOTSTRAP),
   getHealth: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_HEALTH),
+  getEffectivePath: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_EFFECTIVE_PATH),
   pickProjectFolder: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_PICK_FOLDER),
   registerProjectPath: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROJECT_REGISTER_PATH, input),

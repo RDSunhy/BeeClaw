@@ -23,10 +23,10 @@ import type {
 import {
   CodexProcessRunner,
   probeCodexAccount,
+  probeCodexEnv,
   probeCodexModels,
   probeCodexVersion,
   resolveCodexBinary,
-  stripApiKeyEnvVars,
   type CodexBinaryResolution,
 } from './codex-process-runner';
 
@@ -72,11 +72,12 @@ export class CodexAdapter implements AgentAdapter {
   private async refreshExternalMcpNames(
     executablePath: string,
     managedCodexHome: string,
+    extraPath?: string,
   ): Promise<void> {
     try {
       const { stdout } = await execFileAsync(executablePath, ['mcp', 'list', '--json'], {
         env: {
-          ...stripApiKeyEnvVars(process.env),
+          ...probeCodexEnv({ extraPath }),
           CODEX_HOME: managedCodexHome,
         },
         timeout: 2500,
@@ -150,7 +151,9 @@ export class CodexAdapter implements AgentAdapter {
       };
     }
 
-    const versionCheck = await probeCodexVersion(binary.executablePath);
+    const versionCheck = await probeCodexVersion(binary.executablePath, {
+      extraPath: settings.extraPath,
+    });
     if (!versionCheck.supported || !versionCheck.version) {
       this.verifiedOverridePaths.delete(binary.executablePath);
       return {
@@ -210,7 +213,7 @@ export class CodexAdapter implements AgentAdapter {
     try {
       const { stdout, stderr } = await execFileAsync(binary.executablePath, ['login', 'status'], {
         env: {
-          ...stripApiKeyEnvVars(process.env),
+          ...probeCodexEnv({ extraPath: settings.extraPath }),
           CODEX_HOME: managedAuthProbeHome,
         },
         timeout: 5000,
@@ -219,7 +222,11 @@ export class CodexAdapter implements AgentAdapter {
       const output = `${stdout}\n${stderr}`.trim();
       const notLoggedIn = /not logged in/i.test(output);
       if (!notLoggedIn) {
-        await this.refreshExternalMcpNames(binary.executablePath, managedAuthProbeHome);
+        await this.refreshExternalMcpNames(
+          binary.executablePath,
+          managedAuthProbeHome,
+          settings.extraPath,
+        );
         return {
           available: true,
           loggedIn: true,
@@ -250,9 +257,14 @@ export class CodexAdapter implements AgentAdapter {
         executablePath: binary.executablePath,
         codexHome: managedAuthProbeHome,
         timeoutMs: 5000,
+        extraPath: settings.extraPath,
       });
       if (accountProbe.loggedIn) {
-        await this.refreshExternalMcpNames(binary.executablePath, managedAuthProbeHome);
+        await this.refreshExternalMcpNames(
+          binary.executablePath,
+          managedAuthProbeHome,
+          settings.extraPath,
+        );
         const detail = !accountProbe.requiresOpenaiAuth
           ? '当前配置免 OpenAI 登录 / 自定义 Provider'
           : accountProbe.email || accountProbe.planType || accountProbe.accountType || 'Logged in';
@@ -310,7 +322,9 @@ export class CodexAdapter implements AgentAdapter {
     }
 
     if (binary.isOverride && !this.verifiedOverridePaths.has(binary.executablePath)) {
-      const versionCheck = await probeCodexVersion(binary.executablePath);
+      const versionCheck = await probeCodexVersion(binary.executablePath, {
+      extraPath: settings.extraPath,
+    });
       if (!versionCheck.supported || !versionCheck.version) {
         this.verifiedOverridePaths.delete(binary.executablePath);
         return {
@@ -359,6 +373,7 @@ export class CodexAdapter implements AgentAdapter {
       const models = await probeCodexModels({
         executablePath: binary.executablePath,
         codexHome,
+        extraPath: settings.extraPath,
       });
       return {
         engine: 'codex',
@@ -457,6 +472,7 @@ export class CodexAdapter implements AgentAdapter {
         config: effectiveConfig,
         input,
         managedCodexHome: managedHomeDir,
+        extraPath: settings.extraPath,
         mcpToken: effectiveConfig.mcpServerUrl ? this.mcpBridge.authToken : undefined,
         guardrailToken: enableHook ? this.guardrailServer.authToken : undefined,
         turnId,
@@ -477,7 +493,9 @@ export class CodexAdapter implements AgentAdapter {
       const execPath = binary.executablePath;
       const completion = (async () => {
         if (needsVersionProbe) {
-          const versionCheck = await probeCodexVersion(execPath);
+          const versionCheck = await probeCodexVersion(execPath, {
+            extraPath: settings.extraPath,
+          });
           if (!versionCheck.supported || !versionCheck.version) {
             const msg = `${ERROR_CODES.ERR_CODEX_VERSION_UNSUPPORTED}: Codex CLI version ${
               versionCheck.version ?? 'unknown'
@@ -493,7 +511,7 @@ export class CodexAdapter implements AgentAdapter {
           this.verifiedOverridePaths.add(execPath);
         }
         if (needsRouterMcpDiscovery && !abortedBeforeSpawn) {
-          await this.refreshExternalMcpNames(execPath, managedHomeDir);
+          await this.refreshExternalMcpNames(execPath, managedHomeDir, settings.extraPath);
         }
         if (abortedBeforeSpawn) {
           return {

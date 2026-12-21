@@ -412,6 +412,19 @@ export interface MessagesPageResponse {
   totalCount: number;
 }
 
+export interface EffectivePathDiagnosticsDto {
+  platform: 'darwin' | 'linux' | 'win32' | string;
+  delimiter: string;
+  shellUsed: string | null;
+  shellProbed: boolean;
+  shellPathFound: boolean;
+  extraPathConfigured: boolean;
+  extraEntriesApplied: string[];
+  extraEntriesMissing: string[];
+  entries: string[];
+  effectivePath: string;
+}
+
 export interface BootstrapPayload {
   projects: ProjectDto[];
   activeProject: ProjectDto | null;
@@ -500,6 +513,7 @@ export interface CommitFinalResponse {
 export interface BeeclawApi {
   bootstrap(): Promise<Result<BootstrapPayload>>;
   getHealth(): Promise<Result<EngineHealthDto>>;
+  getEffectivePath(): Promise<Result<EffectivePathDiagnosticsDto>>;
   pickProjectFolder(): Promise<Result<ProjectDto | null>>;
   registerProjectPath(input: z.infer<typeof ProjectRegisterPathRequestSchema>): Promise<Result<ProjectDto>>;
   switchProject(input: z.infer<typeof ProjectSwitchRequestSchema>): Promise<Result<{

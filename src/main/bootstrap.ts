@@ -14,6 +14,11 @@ import { StageRepository } from './db/repositories/stage-repository';
 import { BackupService } from './backup/backup-service';
 import { CodexAdapter, resolveRouterWorkspaceDir } from './engine/codex-adapter';
 import { MockAdapter } from './engine/mock-adapter';
+import {
+  getCachedShellPathInfo,
+  initLoginShellPath,
+  resolveEffectivePath,
+} from './engine/shell-path';
 import { DiffService } from './git/diff-service';
 import { ExternalToolsService } from './git/external-tools';
 import { GitService } from './git/git-service';
@@ -82,6 +87,10 @@ export async function createBootstrappedApp(
   const guardrailRepo = new GuardrailRepository(db);
   const idemRepo = new McpIdempotencyRepository(db);
 
+  if (!getCachedShellPathInfo().probed && !process.env.VITEST) {
+    await initLoginShellPath();
+  }
+
   const initialSettings = settingsRepo.getAll();
   const appLogger = new AppLogger({
     logsDir: options.logsDir,
@@ -92,6 +101,7 @@ export async function createBootstrappedApp(
 
   // D30 / P0-5: Startup recovery scan turns leftover running/H1 into interrupted
   const restartInterruptedCount = reqRepo.markRestartInterrupted();
+  const shellPathSnapshot = resolveEffectivePath({ extraPath: initialSettings.extraPath });
   appLogger.logApp('app.bootstrap.start', 'BeeClaw backend initialized', {
     dbPath,
     logsDir: options.logsDir,
@@ -99,6 +109,9 @@ export async function createBootstrappedApp(
     restartInterruptedCount,
     expiredLogsDeleted: expiredDeleted,
     expiredScratchDeleted,
+    shellPathProbed: shellPathSnapshot.shellProbed,
+    shellPathFound: shellPathSnapshot.shellPathFound,
+    pathEntriesCount: shellPathSnapshot.entries.length,
   });
 
   const eventBus = new IpcEventBus();

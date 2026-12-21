@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { createBootstrappedApp, type BootstrappedApp } from './bootstrap';
+import { initLoginShellPath } from './engine/shell-path';
 import { registerAllIpcHandlers, type DialogPort } from './ipc/register-all';
 import { resolvePlatformLogsDir } from './logging/app-logger';
 import { NotificationService } from './notifications';
@@ -335,6 +336,7 @@ if (gotSingleInstanceLock) {
   });
 
   void app.whenReady().then(async () => {
+    await initLoginShellPath();
     setupApplicationMenu();
   const userDataDir = app.getPath('userData');
   let electronLogsDir: string | undefined;

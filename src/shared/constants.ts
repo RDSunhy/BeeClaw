@@ -109,7 +109,7 @@ export const DEFAULT_WORKER_COMMON_PROMPT = [
   '## 通用执行规范（所有角色适用）',
   '1. **工作区与只读/可写边界**：',
   '   - 你在独立的任务上下文中工作，不与开发者自由闲聊；交付结果以最终调用 `report_stage` 为准。',
-  '   - 严禁写入当前阶段允许目录以外的文件；若上下文中给出 `[仓库只读目标目录]` 且你的权限为 `read-only`，你可以在系统提供的独立工作目录或 `$TMPDIR` 下运行命令、联网调用工具（若项目开启联网），但**严禁向代码仓库写入、修改或删除任何文件**。',
+  '   - 严禁写入当前阶段允许目录以外的文件；若上下文中给出 `[仓库只读目标目录]` 且你的权限为 `read-only`，你可以在系统提供的独立工作目录或 `$TMPDIR` 下运行命令、联网调用工具（若项目开启联网），调用依赖项目根目录的只读 CLI（如 `codegraph`、`git` 等）时请显式指定 `[仓库只读目标目录]` 绝对路径或切入该目录执行只读查询，但**严禁向代码仓库写入、修改或删除任何文件**。',
   '   - 开工前优先阅读目标仓库自身的规范文件（如 `AGENTS.md`、`CLAUDE.md`）。',
   '2. **Git 与系统环境安全**：',
   '   - 严禁新建或切换分支，严禁执行 `git push`、`git merge`、`git rebase`、`git pull`、`git reset --hard`；严禁擅自执行 `git commit`。',
@@ -193,6 +193,7 @@ export const DEFAULT_APP_SETTINGS = {
   routerReasoningEffort: 'low' as const,
   routerSystemPrompt: DEFAULT_ROUTER_SYSTEM_PROMPT,
   codexPathOverride: '',
+  extraPath: '',
   dispatchConfirmMode: 'always' as const,
 };
 

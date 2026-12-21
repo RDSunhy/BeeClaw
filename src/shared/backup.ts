@@ -52,6 +52,7 @@ export const AllowedAppSettingsSchema = z.object({
   routerReasoningEffort: ReasoningEffortSchema,
   routerSystemPrompt: z.string(),
   codexPathOverride: z.string().max(512).default(''),
+  extraPath: z.string().max(4096).default(''),
   dispatchConfirmMode: DispatchConfirmModeSchema.default('always'),
 });
 export type AppSettings = z.infer<typeof AllowedAppSettingsSchema>;

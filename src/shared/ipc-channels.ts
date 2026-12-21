@@ -1,6 +1,7 @@
 export const IPC_CHANNELS = {
   APP_BOOTSTRAP: 'app:bootstrap',
   APP_GET_HEALTH: 'app:get-health',
+  APP_GET_EFFECTIVE_PATH: 'app:get-effective-path',
   PROJECT_PICK_FOLDER: 'project:pick-folder',
   PROJECT_REGISTER_PATH: 'project:register-path',
   PROJECT_SWITCH: 'project:switch',

@@ -14,6 +14,7 @@ import {
   UpdaterInstallRequestSchema,
 } from '@shared/ipc';
 import type { EngineAvailability } from '@main/engine/agent-adapter';
+import { resolveEffectivePath } from '@main/engine/shell-path';
 import { wrapIpcHandler, type AppServices, type IpcRegistrar } from './register-all';
 
 const HEALTH_CACHE_TTL_MS = 5000;
@@ -207,6 +208,14 @@ export function registerAppHandlers(
   registrar.handle(
     IPC_CHANNELS.APP_GET_HEALTH,
     wrapIpcHandler(z.object({}).optional(), () => computeEngineHealth(services, true)),
+  );
+
+  registrar.handle(
+    IPC_CHANNELS.APP_GET_EFFECTIVE_PATH,
+    wrapIpcHandler(z.object({}).optional(), () => {
+      const settings = services.settingsRepo.getAll();
+      return resolveEffectivePath({ extraPath: settings.extraPath });
+    }),
   );
 
   registrar.handle(

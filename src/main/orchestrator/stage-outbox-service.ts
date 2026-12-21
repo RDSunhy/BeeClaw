@@ -168,14 +168,22 @@ export class StageOutboxService {
 
     const outboxText = formatOutboxSection(pendingOutbox);
 
+    const absRepoReadOnlyTarget =
+      params.repoReadOnlyTarget && params.stage.roleSnapshot.accessMode === 'read-only'
+        ? path.resolve(params.repoReadOnlyTarget)
+        : null;
+
     const turnContextFooterLines = [
       '[当前执行上下文]',
       `- requirementId: ${params.req.id}`,
       `- stageId: ${params.stage.id}`,
       `- turnId: ${params.turnId}`,
       `- accessMode: ${params.stage.roleSnapshot.accessMode}`,
-      ...(params.repoReadOnlyTarget && params.stage.roleSnapshot.accessMode === 'read-only'
-        ? [`- [仓库只读目标目录]: ${params.repoReadOnlyTarget}（只读角色严禁写入该目录）`]
+      ...(absRepoReadOnlyTarget
+        ? [
+            `- [仓库只读目标目录 / 项目源码根目录]: ${absRepoReadOnlyTarget}（只读角色严禁写入该目录）`,
+            `- [只读工作目录提示]: 你当前的 shell 工作目录位于隔离临时目录（非代码仓库根）；调用项目级只读 CLI（如 \`codegraph\`、\`git -C\`、\`rg\` 等）时，请显式传入目标仓库绝对路径或针对 \`${absRepoReadOnlyTarget}\` 执行只读查询，严禁向源码目录写入、修改或删除任何文件（含索引写入或临时文件）。`,
+          ]
         : []),
       ...(params.req.branchName ? [`- branch: ${params.req.branchName}`] : []),
       ...(params.req.baseBranch ? [`- baseBranch: ${params.req.baseBranch}`] : []),
