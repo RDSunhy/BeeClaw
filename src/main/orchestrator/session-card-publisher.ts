@@ -363,8 +363,14 @@ export class SessionCardPublisher {
         ? endedMs - startedMs
         : null;
 
-    const documentTitle = stageReport?.documentTitle?.trim() || params.fallbackDocTitle;
-    const documentPath = stageReport?.documentPath ?? null;
+    const hasDocument =
+      stageReport?.hasDocument !== undefined
+        ? stageReport.hasDocument
+        : stageReport?.deliveryMode !== 'none';
+    const documentTitle = hasDocument
+      ? stageReport?.documentTitle?.trim() || params.fallbackDocTitle
+      : '';
+    const documentPath = hasDocument ? (stageReport?.documentPath ?? null) : null;
     const documentFormat: 'md' | 'html' =
       documentPath?.toLowerCase().endsWith('.html') ||
       stage.roleSnapshot.deliverableFormat === 'html'
@@ -394,6 +400,8 @@ export class SessionCardPublisher {
       documentTitle,
       documentFormat,
       documentPath,
+      hasDocument,
+      ...(stageReport?.deliveryMode ? { deliveryMode: stageReport.deliveryMode } : {}),
       workspaceMode: req.workspaceMode,
       diffStats: params.diffStats ?? req.diffStats ?? null,
       requiresCommit: req.pipeline?.requiresCommit !== false,
@@ -403,7 +411,9 @@ export class SessionCardPublisher {
     const inserted = this.sessionRepo.insertMessage({
       sessionId: req.sessionId,
       kind: 'stage_delivery',
-      contentText: `#${req.id} ${req.title} · ${formatRoleWithAssignee(stage.roleSnapshot.roleName, stage.roleSnapshot.assignee)} 阶段交付：《${documentTitle}》`,
+      contentText: hasDocument
+        ? `#${req.id} ${req.title} · ${formatRoleWithAssignee(stage.roleSnapshot.roleName, stage.roleSnapshot.assignee)} 阶段交付：《${documentTitle}》`
+        : `#${req.id} ${req.title} · ${formatRoleWithAssignee(stage.roleSnapshot.roleName, stage.roleSnapshot.assignee)} 已回复结论`,
       cardPayload: payload as unknown as Record<string, unknown>,
       requirementId: req.id,
       stageId: stage.id,

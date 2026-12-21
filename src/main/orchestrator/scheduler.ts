@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ERROR_CODES } from '@shared/constants';
+import { computeStageRound, resolveEffectiveDeliveryMode } from '@shared/delivery-policy';
 import { MCP_TOOL_NAMES } from '@shared/mcp';
 import type {
   AccessMode,
@@ -1322,6 +1323,12 @@ export class Scheduler {
             notes: bufferedIntent.notes,
             documentTitle: bufferedIntent.documentTitle,
             documentPath: bufferedIntent.documentPath,
+            ...(bufferedIntent.deliveryMode !== undefined
+              ? { deliveryMode: bufferedIntent.deliveryMode }
+              : {}),
+            ...(bufferedIntent.hasDocument !== undefined
+              ? { hasDocument: bufferedIntent.hasDocument }
+              : {}),
           },
         });
       });
@@ -1438,10 +1445,20 @@ export class Scheduler {
     }
 
     // 4. 兜底合成阶段交付物：覆盖所有角色（包括 flowMode==='auto' 的开发工程师），彻底消除下游空白交接！
+    //    在交付模式为 'none'（纯问答/只读快查）时不落盘交付文档、不生成文档附件。
     let stageReport = this.stageRepo.listStageReportsByRequirement(req.id).get(stage.id);
-    const hasEarlierSameRole = this.stageRepo
-      .listByRequirement(req.id)
-      .some((s) => s.stageIndex < stage.stageIndex && s.roleId === stage.roleId);
+    const allReqStages = this.stageRepo.listByRequirement(req.id);
+    const hasEarlierSameRole = allReqStages.some(
+      (s) => s.stageIndex < stage.stageIndex && s.roleId === stage.roleId,
+    );
+    const stageRound = computeStageRound(allReqStages, stage);
+    const effectiveDeliveryMode = resolveEffectiveDeliveryMode({
+      deliveryLevel: req.pipeline?.deliveryLevel ?? 'auto',
+      templateId: req.pipeline?.templateId ?? req.pipelineTemplateId ?? null,
+      requiresCommit: req.pipeline?.requiresCommit ?? true,
+      roleRound: stageRound,
+      reworkRound: req.reworkRound,
+    });
     const fallbackDocTitle = inferDefaultDocumentTitle({
       roleId: stage.roleId,
       roleName: stage.roleSnapshot.roleName,
@@ -1454,8 +1471,9 @@ export class Scheduler {
       if (fallbackBody || fallbackFiles.length > 0) {
         const fallbackSummary =
           (fallbackBody || `已修改 ${fallbackFiles.length} 个文件`).slice(0, 500);
+        const shouldWriteDoc = effectiveDeliveryMode !== 'none';
         let fallbackDocPath: string | null = null;
-        if (this.phase2?.stageDocStore) {
+        if (shouldWriteDoc && this.phase2?.stageDocStore) {
           try {
             fallbackDocPath = this.phase2.stageDocStore.writeStageDocument({
               requirementId: req.id,
@@ -1469,6 +1487,7 @@ export class Scheduler {
               content: fallbackBody || fallbackFiles.map((f) => `- ${f}`).join('\n'),
               filesTouched: fallbackFiles,
               testsPassed: null,
+              format: stage.roleSnapshot.deliverableFormat ?? 'structured_markdown',
             });
           } catch {
             fallbackDocPath = null;
@@ -1490,8 +1509,10 @@ export class Scheduler {
             testsPassed: null,
             blocked: false,
             notes: fallbackBody || fallbackSummary,
-            documentTitle: fallbackDocTitle,
+            documentTitle: shouldWriteDoc ? fallbackDocTitle : null,
             documentPath: fallbackDocPath,
+            deliveryMode: effectiveDeliveryMode,
+            hasDocument: shouldWriteDoc,
             synthesized: true,
           },
         });

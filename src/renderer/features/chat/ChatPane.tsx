@@ -396,6 +396,7 @@ export function ChatPane({ composerInputRef }: ChatPaneProps) {
                       stepToggles,
                       workspaceModes,
                       pipelineOverrides,
+                      deliveryLevels,
                     ) => {
                       await resolveConfirmCard({
                         projectId: activeProject.id,
@@ -406,6 +407,7 @@ export function ChatPane({ composerInputRef }: ChatPaneProps) {
                         customNote,
                         stepToggles,
                         workspaceModes,
+                        deliveryLevels,
                         pipelineOverrides,
                       });
                     }}

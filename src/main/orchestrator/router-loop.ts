@@ -5,6 +5,7 @@ import path from 'node:path';
 import { ERROR_CODES } from '@shared/constants';
 import type {
   ConfirmCardPayload,
+  DeliveryLevel,
   DispatchConfirmMode,
   DraftFile,
   DraftImage,
@@ -28,6 +29,7 @@ import { buildPipelineNodeFromRole, buildPipelineSpec } from '@shared/pipeline-p
 import { BeeclawError } from '@shared/result';
 import { withTransaction, type SqliteDatabase } from '@main/db/database';
 import type { AppSettingsRepository } from '@main/db/repositories/app-settings-repository';
+import type { GuardrailRepository } from '@main/db/repositories/guardrail-repository';
 import type { MemoryRepository } from '@main/db/repositories/memory-repository';
 import type { ProjectRepository } from '@main/db/repositories/project-repository';
 import type { RequirementRepository } from '@main/db/repositories/requirement-repository';
@@ -37,6 +39,7 @@ import type { AgentEvent, AgentTurnHandle } from '@main/engine/agent-adapter';
 import type { LocalHttpMcpBridge } from '@main/mcp/local-http-mcp-bridge';
 import type { ProjectCodeMapService } from './codemap-service';
 import { pickRoleAssignee } from './nickname-picker';
+import { buildRouterContextHeader } from './router-context';
 import type { Scheduler } from './scheduler';
 
 export interface RouterLoopCallbacks {
@@ -67,6 +70,7 @@ export class RouterLoop {
   private callbacks: RouterLoopCallbacks = {};
   private retryBaseDelayMs: number;
   private codeMapService: ProjectCodeMapService | null = null;
+  private guardrailRepo: GuardrailRepository | null = null;
 
   constructor(
     private readonly db: SqliteDatabase,
@@ -87,6 +91,10 @@ export class RouterLoop {
 
   setCodeMapService(service: ProjectCodeMapService): void {
     this.codeMapService = service;
+  }
+
+  setGuardrailRepository(repo: GuardrailRepository): void {
+    this.guardrailRepo = repo;
   }
 
   private resolveRouterWorkingDirectory(): string {
@@ -569,30 +577,6 @@ export class RouterLoop {
     });
   }
 
-  private compactSessionRollingSummary(projectId: string, sessionId: string): string {
-    const allMsgs = (this.sessionRepo
-      .listMessages(projectId, sessionId) ?? [])
-      .filter((m) => m.kind === 'user' || m.kind === 'router' || m.kind === 'system_notice');
-    let summary = this.sessionRepo.getRollingSummary(sessionId);
-    if (allMsgs.length <= 16) {
-      return summary;
-    }
-
-    const olderMsgs = allMsgs.slice(0, allMsgs.length - 10);
-    const snippetLines = olderMsgs
-      .slice(-12)
-      .map((m) => {
-        const who = m.kind === 'user' ? '开发者' : m.kind === 'router' ? 'Router' : '系统';
-        return `- [${who}] ${m.contentText.replace(/\s+/g, ' ').slice(0, 120)}`;
-      });
-    const nextSummary = snippetLines.join('\n').slice(0, 1200);
-    if (nextSummary && nextSummary !== summary) {
-      this.sessionRepo.updateRollingSummary(sessionId, nextSummary);
-      summary = nextSummary;
-    }
-    return summary;
-  }
-
   private buildTurnHints(params: {
     promptText: string;
     imagePaths: string[];
@@ -672,49 +656,14 @@ export class RouterLoop {
       .filter((r) => r.enabled);
     const memories = this.memoryRepo.listEnabledByProject(project.id);
     const sessionTasks = this.reqRepo.listBySession(project.id, session.id);
-
-    const enabledRolesHeader = `[当前项目已启用角色]\n${
-      enabledRoles.length > 0
-        ? enabledRoles
-            .map(
-              (r) =>
-                `- ${r.id} (${r.name}): [权限:${r.accessMode === 'read-only' ? '只读' : '可写'} | 可单点直派:${r.routable ? '是' : '否'}] ${r.scopeSummary || r.description}${r.notScopeSummary ? ` | 不负责: ${r.notScopeSummary}` : ''}`,
-            )
-            .join('\n')
-        : '（无可用角色）'
-    }`;
-    const memoriesHeader =
-      memories.length > 0
-        ? `[已启用决策记忆]\n${memories
-            .map((m) => `- [${m.memoryType}] ${m.content}`)
-            .join('\n')}`
-        : '';
-    const sessionTasksHeader =
-      sessionTasks.length > 0
-        ? `[当前会话需求看板]\n${sessionTasks
-            .map((r) => {
-              const reusable = r.status !== 'completed' && r.status !== 'stopped';
-              return `- #${r.id} ${r.title} | status=${r.status} | role=${r.roleName} | nextOwner=${r.nextOwner} | reusable=${reusable} | summary=${r.lastReportSummary.slice(0, 140)}`;
-            })
-            .join('\n')}`
-        : '';
+    const guardrailRuleNames = this.guardrailRepo
+      ? this.guardrailRepo
+          .listEffectiveForProject(project.id, project.guardrailOverride)
+          .map((g) => g.ruleName)
+      : [];
 
     const codeMap = (this.codeMapService ?? this.scheduler.codeMapService)?.getForRouter(project) ?? '';
-    const rollingSummary = this.compactSessionRollingSummary(project.id, session.id);
-    const recentMsgs = (this.sessionRepo
-      .listMessages(project.id, session.id) ?? [])
-      .filter((m) => m.kind === 'user' || m.kind === 'router' || m.kind === 'system_notice')
-      .slice(-11, -1);
-
-    const recentDialogueHeader =
-      recentMsgs.length > 0
-        ? `[近期对话记录]\n${recentMsgs
-            .map((m) => {
-              const who = m.kind === 'user' ? '开发者' : m.kind === 'router' ? 'Router' : '系统';
-              return `- [${who}] ${m.contentText.replace(/\s+/g, ' ').slice(0, 240)}`;
-            })
-            .join('\n')}`
-        : '';
+    const sessionMessages = this.sessionRepo.listMessages(project.id, session.id) ?? [];
 
     const attachedFiles = input.attachedFiles ?? [];
     const attachmentsHeader =
@@ -738,21 +687,19 @@ export class RouterLoop {
       dispatchConfirmMode: settings.dispatchConfirmMode,
     });
 
-    const contextHeader = [
-      settings.routerSystemPrompt,
-      `[项目] ${project.name} (baseBranch=${project.baseBranch})`,
-      project.routerNote ? `[项目说明]\n${project.routerNote}` : '',
+    const contextHeader = buildRouterContextHeader({
+      routerSystemPrompt: settings.routerSystemPrompt,
+      project,
+      enabledRoles,
+      memories,
+      guardrailRuleNames,
+      sessionTasks,
+      sessionMessages,
+      excludeMessageId: input.sourceMessageId,
       codeMap,
-      enabledRolesHeader,
-      memoriesHeader,
-      sessionTasksHeader,
-      rollingSummary ? `[会话历史摘要]\n${rollingSummary}` : '',
-      recentDialogueHeader,
       attachmentsHeader,
       turnHintsHeader,
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    });
 
     const startTime = Date.now();
     const thoughtState: RouterThoughtPayload = {
@@ -1086,6 +1033,7 @@ export class RouterLoop {
     customNote?: string;
     stepToggles?: Record<string, Record<string, boolean>>;
     workspaceModes?: Record<string, WorkspaceMode>;
+    deliveryLevels?: Record<string, DeliveryLevel>;
     pipelineOverrides?: Record<
       string,
       {
@@ -1224,12 +1172,17 @@ export class RouterLoop {
             input.workspaceModes?.[spec.draftKey] ??
             spec.workspaceMode ??
             project.defaultWorkspaceMode;
+          const resolvedDeliveryLevel: DeliveryLevel =
+            input.deliveryLevels?.[spec.draftKey] ??
+            spec.deliveryLevel ??
+            'auto';
 
           return {
             ...spec,
             templateId: effectiveTemplateId,
             steps: normalizedSteps,
             workspaceMode: resolvedWorkspaceMode,
+            deliveryLevel: resolvedDeliveryLevel,
           };
         });
       }
@@ -1342,12 +1295,17 @@ export class RouterLoop {
       const firstStep = normalizedSteps.find((s) => s.enabled) ?? normalizedSteps[0];
       const firstRole =
         enabledRoles.find((r) => r.id === firstStep?.roleId) ?? enabledRoles[0];
+      const resolvedDeliveryLevel: DeliveryLevel =
+        input.deliveryLevels?.[spec.draftKey] ??
+        spec.deliveryLevel ??
+        'auto';
       const pipeline: RequirementPipelineSpec = {
         templateId: spec.templateId,
         requiresCommit:
           spec.templateId === 'analysis_only'
             ? false
             : normalizedSteps.some((s) => s.enabled && s.accessMode === 'write'),
+        deliveryLevel: resolvedDeliveryLevel,
         nodes: normalizedSteps,
       };
 

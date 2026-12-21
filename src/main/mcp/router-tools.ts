@@ -182,6 +182,7 @@ export class RouterToolsService {
       templateId: parsed.templateId ?? null,
       roleIds: parsed.roleIds ?? [],
       acceptanceCriteria: parsed.acceptanceCriteria ?? [],
+      deliveryLevel: parsed.deliveryLevel ?? 'auto',
     });
 
     let createdReq: RequirementCardDto | null = null;
@@ -252,6 +253,7 @@ export class RouterToolsService {
           enabledRoles,
           explicitRoleIds: parsed.roleIds,
           primaryRoleId: role.id,
+          deliveryLevel: parsed.deliveryLevel,
         });
       } else if (role.id === 'role-dev') {
         const relayRole =
@@ -264,6 +266,7 @@ export class RouterToolsService {
           enabledRoles,
           explicitRoleIds: relayRole ? [role.id, relayRole.id] : [role.id],
           primaryRoleId: role.id,
+          deliveryLevel: parsed.deliveryLevel,
         });
       } else {
         pipeline = buildPipelineSpec({
@@ -271,6 +274,7 @@ export class RouterToolsService {
           enabledRoles,
           explicitRoleIds: [role.id],
           primaryRoleId: role.id,
+          deliveryLevel: parsed.deliveryLevel,
         });
       }
 
@@ -293,6 +297,7 @@ export class RouterToolsService {
           initialBrief: parsed.prompt,
           acceptanceCriteria: parsed.acceptanceCriteria ?? [],
           workspaceMode: wsInfo?.workspaceMode ?? project.defaultWorkspaceMode,
+          deliveryLevel: pipeline.deliveryLevel,
           ...(wsInfo?.workspaceConflictHint
             ? { workspaceConflictHint: wsInfo.workspaceConflictHint }
             : {}),
@@ -957,6 +962,7 @@ export class RouterToolsService {
           templateId: item.templateId,
           enabledRoles,
           explicitRoleIds: item.roleIds,
+          deliveryLevel: item.deliveryLevel,
         });
         return {
           draftKey: `plan-${idx + 1}`,
@@ -965,6 +971,7 @@ export class RouterToolsService {
           steps: specPipeline.nodes,
           initialBrief: item.initialBrief,
           acceptanceCriteria: item.acceptanceCriteria,
+          deliveryLevel: specPipeline.deliveryLevel,
           ...(item.targetRequirementId ? { targetRequirementId: item.targetRequirementId } : {}),
         };
       });

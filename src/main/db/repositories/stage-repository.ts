@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  EffectiveDeliveryMode,
   RequirementStageDto,
   ReviewFinding,
   ReviewVerdict,
@@ -333,6 +334,16 @@ export class StageRepository {
         typeof payload.testSuggestion === 'string' && payload.testSuggestion.trim()
           ? payload.testSuggestion.trim()
           : null;
+      const deliveryMode =
+        payload.deliveryMode === 'none' ||
+        payload.deliveryMode === 'brief' ||
+        payload.deliveryMode === 'full'
+          ? (payload.deliveryMode as EffectiveDeliveryMode)
+          : undefined;
+      const hasDocument =
+        typeof payload.hasDocument === 'boolean'
+          ? payload.hasDocument
+          : deliveryMode !== 'none';
       reports.set(row.stage_id, {
         summary: typeof payload.summary === 'string' ? payload.summary.trim() : '',
         filesTouched,
@@ -347,6 +358,8 @@ export class StageRepository {
         notes: rawNotes || null,
         documentTitle: rawTitle || null,
         documentPath: rawPath || null,
+        deliveryMode,
+        hasDocument,
       });
     }
     return reports;

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type {
+  DeliveryLevel,
   DraftFile,
   DraftImage,
   DraftPaste,
@@ -79,6 +80,7 @@ interface ChatState {
     customNote?: string;
     stepToggles?: Record<string, Record<string, boolean>>;
     workspaceModes?: Record<string, WorkspaceMode>;
+    deliveryLevels?: Record<string, DeliveryLevel>;
     pipelineOverrides?: Record<
       string,
       {

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import type {
   ConfirmCardPayload,
+  DeliveryLevel,
   PipelineNodeSpec,
   PipelineTemplateId,
   RoleDto,
   WorkspaceMode,
 } from '@shared/domain';
+import { DELIVERY_LEVEL_OPTIONS } from '@shared/delivery-policy';
 import {
   buildConfirmQuickPresets,
   resolveActiveConfirmPresetKey,
@@ -35,6 +37,7 @@ interface RouterConfirmCardProps {
     stepToggles?: Record<string, Record<string, boolean>>,
     workspaceModes?: Record<string, WorkspaceMode>,
     pipelineOverrides?: PipelineOverrideMap,
+    deliveryLevels?: Record<string, DeliveryLevel>,
   ) => Promise<void>;
   onRevise: (customNote?: string) => Promise<void>;
   onModifyFocus: () => void;
@@ -83,6 +86,14 @@ function buildInitialWorkspaceModes(
   return initial;
 }
 
+function buildInitialDeliveryLevels(payload: ConfirmCardPayload): Record<string, DeliveryLevel> {
+  const initial: Record<string, DeliveryLevel> = {};
+  for (const requirement of payload.plannedRequirements) {
+    initial[requirement.draftKey] = requirement.deliveryLevel ?? 'auto';
+  }
+  return initial;
+}
+
 /** CARD-02: executable Router plan with 1-click preset quick-switch bar, stage toggles, and revision path. */
 export function RouterConfirmCard({
   msgId,
@@ -102,12 +113,16 @@ export function RouterConfirmCard({
   const [workspaceModes, setWorkspaceModes] = useState<Record<string, WorkspaceMode>>(() =>
     buildInitialWorkspaceModes(payload, defaultWorkspaceMode),
   );
+  const [deliveryLevels, setDeliveryLevels] = useState<Record<string, DeliveryLevel>>(() =>
+    buildInitialDeliveryLevels(payload),
+  );
   const isLocked = payload.status !== 'pending';
 
   useEffect(() => {
     setDraftPipelines(buildInitialPipelines(payload));
     setStepToggles(buildInitialToggles(payload));
     setWorkspaceModes(buildInitialWorkspaceModes(payload, defaultWorkspaceMode));
+    setDeliveryLevels(buildInitialDeliveryLevels(payload));
   }, [payload, defaultWorkspaceMode]);
 
   const quickPresets = useMemo(
@@ -168,6 +183,7 @@ export function RouterConfirmCard({
       stepToggles,
       workspaceModes,
       Object.keys(pipelineOverrides).length > 0 ? pipelineOverrides : undefined,
+      deliveryLevels,
     );
   }
 
@@ -283,23 +299,39 @@ export function RouterConfirmCard({
                   {activeTemplateId}
                 </span>
                 {!requirement.targetRequirementId ? (
-                  <Select
-                    value={currentWsMode}
-                    disabled={isLocked}
-                    ariaLabel="工作区模式"
-                    testId={`card-02-ws-${requirement.draftKey}`}
-                    onValueChange={(val) =>
-                      setWorkspaceModes((prev) => ({
-                        ...prev,
-                        [requirement.draftKey]: val as WorkspaceMode,
-                      }))
-                    }
-                    options={[
-                      { value: 'direct', label: '主工作区直改' },
-                      { value: 'worktree', label: '独立 Worktree' },
-                    ]}
-                    className="min-w-[8.5rem]"
-                  />
+                  <>
+                    <Select
+                      value={deliveryLevels[requirement.draftKey] ?? requirement.deliveryLevel ?? 'auto'}
+                      disabled={isLocked}
+                      ariaLabel="交付级别"
+                      testId={`card-02-delivery-${requirement.draftKey}`}
+                      onValueChange={(val) =>
+                        setDeliveryLevels((prev) => ({
+                          ...prev,
+                          [requirement.draftKey]: val as DeliveryLevel,
+                        }))
+                      }
+                      options={[...DELIVERY_LEVEL_OPTIONS]}
+                      className="min-w-[8.2rem]"
+                    />
+                    <Select
+                      value={currentWsMode}
+                      disabled={isLocked}
+                      ariaLabel="工作区模式"
+                      testId={`card-02-ws-${requirement.draftKey}`}
+                      onValueChange={(val) =>
+                        setWorkspaceModes((prev) => ({
+                          ...prev,
+                          [requirement.draftKey]: val as WorkspaceMode,
+                        }))
+                      }
+                      options={[
+                        { value: 'direct', label: '主工作区直改' },
+                        { value: 'worktree', label: '独立 Worktree' },
+                      ]}
+                      className="min-w-[8.5rem]"
+                    />
+                  </>
                 ) : null}
               </div>
             </div>

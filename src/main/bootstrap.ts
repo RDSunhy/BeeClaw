@@ -206,6 +206,7 @@ export async function createBootstrappedApp(
     routerWorkspaceDir,
   );
   routerLoop.setCodeMapService(scheduler.codeMapService);
+  routerLoop.setGuardrailRepository(guardrailRepo);
 
   const directService = new DirectService(
     db,

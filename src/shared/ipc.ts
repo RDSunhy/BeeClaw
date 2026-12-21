@@ -11,6 +11,7 @@ import {
 } from './backup';
 import {
   CommitContextDtoSchema,
+  DeliveryLevelSchema,
   DiffFileContentResponseSchema,
   DiffSummaryResponseSchema,
   DraftFileSchema,
@@ -248,6 +249,7 @@ export const CardResolveConfirmRequestSchema = z.object({
   customNote: z.string().trim().max(2000).optional(),
   stepToggles: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
   workspaceModes: z.record(z.string(), WorkspaceModeSchema).optional(),
+  deliveryLevels: z.record(z.string(), DeliveryLevelSchema).optional(),
   pipelineOverrides: z
     .record(
       z.string(),
@@ -634,6 +636,7 @@ export {
   BackupApplyResponseSchema,
   BackupPreviewResponseSchema,
   CommitContextDtoSchema,
+  DeliveryLevelSchema,
   DiffFileContentResponseSchema,
   DiffSummaryResponseSchema,
   HandoffDocumentDtoSchema,

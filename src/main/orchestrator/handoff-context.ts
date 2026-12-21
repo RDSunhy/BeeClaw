@@ -1,5 +1,6 @@
 import { formatRoleWithAssignee } from '@shared/constants';
 import type {
+  EffectiveDeliveryMode,
   RequirementStageDto,
   ReviewFinding,
   ReviewVerdict,
@@ -21,6 +22,13 @@ export interface StageReportSnapshot {
   notes: string | null;
   documentTitle?: string | null;
   documentPath?: string | null;
+  deliveryMode?: EffectiveDeliveryMode;
+  hasDocument?: boolean;
+}
+
+export interface CollapsedPriorStage {
+  stage: RequirementStageDto;
+  collapsedCount: number;
 }
 
 export interface BuildUpstreamHandoffParams {
@@ -32,20 +40,18 @@ export interface BuildUpstreamHandoffParams {
 }
 
 const SOURCE_USER_TEXT_LIMIT = 800;
-const RECENT_SUMMARY_LIMIT = 1200;
-const RECENT_NOTES_LIMIT = 3500;
-const EARLIER_SUMMARY_LIMIT = 600;
-const RECENT_FILES_LIMIT = 30;
-const EARLIER_FILES_LIMIT = 15;
-const RECENT_DETAILED_STAGE_COUNT = 2;
-const HANDOFF_TOTAL_CHAR_BUDGET = 10_000;
+export const UPSTREAM_SUMMARY_HARD_LIMIT = 300;
+const FILES_LIMIT = 10;
 
-function truncateText(text: string, maxChars: number, truncatedSuffix: string): string {
+function clipWithEllipsis(text: string, maxChars: number): string {
   const trimmed = text.trim();
   if (trimmed.length <= maxChars) {
     return trimmed;
   }
-  return `${trimmed.slice(0, maxChars).trimEnd()}\n${truncatedSuffix}`;
+  if (maxChars <= 1) {
+    return '…';
+  }
+  return `${trimmed.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
 function formatStageStatusLabel(status: RequirementStageDto['status']): string {
@@ -72,73 +78,103 @@ function resolveStageDocTitle(
   });
 }
 
+/**
+ * Collapses multiple rework rounds of the same roleId so downstream stages
+ * only receive the latest round's summary and file path.
+ */
+export function collapsePriorStagesByRole(
+  priorStages: readonly RequirementStageDto[],
+): CollapsedPriorStage[] {
+  const sorted = [...priorStages].sort((a, b) => a.stageIndex - b.stageIndex);
+  const latestByRole = new Map<string, { stage: RequirementStageDto; count: number }>();
+
+  for (const stage of sorted) {
+    const existing = latestByRole.get(stage.roleId);
+    if (!existing) {
+      latestByRole.set(stage.roleId, { stage, count: 1 });
+    } else {
+      latestByRole.set(stage.roleId, {
+        stage: stage.stageIndex >= existing.stage.stageIndex ? stage : existing.stage,
+        count: existing.count + 1,
+      });
+    }
+  }
+
+  return Array.from(latestByRole.values())
+    .sort((a, b) => a.stage.stageIndex - b.stage.stageIndex)
+    .map(({ stage, count }) => ({
+      stage,
+      collapsedCount: Math.max(0, count - 1),
+    }));
+}
+
 function formatStageEntry(
-  stage: RequirementStageDto,
-  priorStages: RequirementStageDto[],
+  entry: CollapsedPriorStage,
+  allPriorStages: RequirementStageDto[],
   report: StageReportSnapshot | undefined,
-  isRecent: boolean,
-): { text: string; needsReadTool: boolean; docTitle: string; charCount: number } {
+): string {
+  const { stage, collapsedCount } = entry;
   const roleLabel = formatRoleWithAssignee(
     stage.roleSnapshot.roleName,
     stage.roleSnapshot.assignee,
   );
-  const docTitle = resolveStageDocTitle(stage, priorStages, report);
-  const header = `### 阶段 ${stage.stageIndex + 1} · ${roleLabel} · 《${docTitle}》（${formatStageStatusLabel(stage.status)}）`;
+  const docTitle = resolveStageDocTitle(stage, allPriorStages, report);
+  const hasDocument =
+    report?.hasDocument !== false &&
+    report?.deliveryMode !== 'none' &&
+    Boolean(report?.documentPath || report?.documentTitle);
+  const foldedTag =
+    collapsedCount > 0 ? `，已折叠前 ${collapsedCount} 轮历史返工` : '';
+  const titlePart = hasDocument ? ` · 《${docTitle}》` : '';
+  const header = `### 阶段 ${stage.stageIndex + 1} · ${roleLabel}${titlePart}（${formatStageStatusLabel(stage.status)}${foldedTag}）`;
   const lines: string[] = [header];
 
   const rawSummary = (report?.summary || stage.outputSummary || '').trim();
   if (rawSummary) {
-    const summaryText = truncateText(
-      rawSummary,
-      isRecent ? RECENT_SUMMARY_LIMIT : EARLIER_SUMMARY_LIMIT,
-      '…（摘要已截断）',
+    lines.push(`- 核心摘要：${clipWithEllipsis(rawSummary, UPSTREAM_SUMMARY_HARD_LIMIT)}`);
+  }
+
+  const docPath = report?.documentPath?.trim();
+  if (docPath) {
+    lines.push(`- 本地文件路径：${docPath}`);
+  } else if (hasDocument && report?.notes?.trim()) {
+    lines.push(
+      `- 交付索引：[stageId=${stage.id}]（可调用 \`read_stage_document({ stageId: "${stage.id}" })\` 按需读取片段）`,
     );
-    lines.push(`- 结论摘要：${summaryText}`);
   }
 
   const files = report?.filesTouched ?? [];
   if (files.length > 0) {
-    const limit = isRecent ? RECENT_FILES_LIMIT : EARLIER_FILES_LIMIT;
-    const shown = files.slice(0, limit);
+    const shown = files.slice(0, FILES_LIMIT);
     const extraCount = files.length - shown.length;
     lines.push(
       `- 涉及文件：${shown.join(', ')}${extraCount > 0 ? ` 等共 ${files.length} 个` : ''}`,
     );
   }
 
-  if (isRecent && report && report.testsPassed !== null) {
+  if (report?.verdict) {
+    const verdictLabel =
+      report.verdict === 'pass'
+        ? '通过（pass）'
+        : report.verdict === 'design_revision_needed'
+          ? '需修订方案（design_revision_needed）'
+          : '要求修改（changes_requested）';
+    lines.push(`- 审查结论：${verdictLabel}`);
+  }
+
+  if (report && report.testsPassed !== null) {
     lines.push(`- 检查结果：${report.testsPassed ? '通过' : '未通过'}`);
   }
 
-  const rawNotes = report?.notes?.trim() ?? '';
-  const charCount = (rawNotes || rawSummary).length;
-  let needsReadTool = false;
-
-  if (isRecent && rawNotes) {
-    const truncated = rawNotes.length > RECENT_NOTES_LIMIT;
-    needsReadTool = truncated;
-    const notesText = truncateText(
-      rawNotes,
-      RECENT_NOTES_LIMIT,
-      `…（正文共 ${rawNotes.length} 字已截断，完整内容请调用 \`read_stage_document({ stageId: "${stage.id}" })\` 读取）`,
-    );
-    lines.push(`- 交付详情 / 定位与方案：\n${notesText}`);
-  } else if (!isRecent && rawNotes) {
-    needsReadTool = true;
-    lines.push(
-      `- 完整交付文档（${rawNotes.length} 字）：可调用 \`read_stage_document({ stageId: "${stage.id}" })\` 按需读取全文`,
-    );
-  }
-
-  return {
-    text: lines.join('\n'),
-    needsReadTool,
-    docTitle,
-    charCount,
-  };
+  return lines.join('\n');
 }
 
-/** Builds bounded upstream handoff context so downstream workers reuse verified findings without rescanning. */
+/**
+ * Builds compact upstream handoff context:
+ * - NEVER inlines full upstream document bodies (`notes`);
+ * - Emits only title + core summary (<= 300 chars) + local file path;
+ * - Collapses earlier rework rounds of the same role so only the latest round is injected.
+ */
 export function buildUpstreamHandoffContext(params: BuildUpstreamHandoffParams): string {
   const { stages, currentStageId, reportsByStageId, sourceUserText, currentPromptSummary } = params;
   const currentStage = stages.find((s) => s.id === currentStageId);
@@ -164,65 +200,18 @@ export function buildUpstreamHandoffContext(params: BuildUpstreamHandoffParams):
   const cleanSource = sourceUserText?.trim() ?? '';
   const cleanPrompt = currentPromptSummary?.trim() ?? '';
   if (cleanSource && !cleanPrompt.includes(cleanSource)) {
-    const clippedSource = truncateText(
-      cleanSource,
-      SOURCE_USER_TEXT_LIMIT,
-      '…（原始需求已截断）',
-    );
+    const clippedSource = clipWithEllipsis(cleanSource, SOURCE_USER_TEXT_LIMIT);
     sections.push(`[原始需求背景]\n${clippedSource}`);
   }
 
+  const collapsedEntries = collapsePriorStagesByRole(priorStages);
   const intro =
-    '以下为本需求前置阶段已交付的真实结论与文档清单；请直接据此定向核对关键文件并推进当前工作，避免对无关目录重复全仓扫描（若标注“需按需读取全文”或想查看更早阶段细节，请调用只读 MCP 工具 `read_stage_document`；如与真实代码冲突，以真实代码为准）：';
+    '以下为本需求前置阶段交付索引（仅含文档标题、核心摘要与本地文件路径，同角色多轮返工已折叠为最新一轮）。**仅在需要核对细节时再按路径按需读取对应片段**（或调用 `read_stage_document` 分段读取），严禁无差别通读全部上游文档；如与真实代码冲突，以真实代码为准：';
 
-  const detailCutoff = Math.max(0, priorStages.length - RECENT_DETAILED_STAGE_COUNT);
-  const formattedItems = priorStages.map((stage, idx) =>
-    formatStageEntry(stage, priorStages, reportsByStageId.get(stage.id), idx >= detailCutoff),
+  const bodyEntries = collapsedEntries.map((entry) =>
+    formatStageEntry(entry, priorStages, reportsByStageId.get(entry.stage.id)),
   );
 
-  const indexLines = [
-    '前置交付文档清单：',
-    ...priorStages.map((stage, idx) => {
-      const item = formattedItems[idx];
-      const statusHint = item.needsReadTool
-        ? `已截断或仅留摘要（${item.charCount} 字），可调用 \`read_stage_document({ stageId: "${stage.id}" })\` 读取全文`
-        : item.charCount > 0
-          ? `已全文内联（${item.charCount} 字）`
-          : '见阶段摘要';
-      return `- 阶段 ${stage.stageIndex + 1} · 《${item.docTitle}》 [stageId=${stage.id}]：${statusHint}`;
-    }),
-  ];
-
-  // Keep as many recent stage entries as fit within total character budget.
-  const indexBlock = indexLines.join('\n');
-  const selectedFromEnd: string[] = [];
-  let usedChars = intro.length + indexBlock.length + 4;
-  let omittedCount = 0;
-
-  for (let i = formattedItems.length - 1; i >= 0; i -= 1) {
-    const entry = formattedItems[i].text;
-    const addition = entry.length + 2;
-    if (selectedFromEnd.length > 0 && usedChars + addition > HANDOFF_TOTAL_CHAR_BUDGET) {
-      omittedCount = i + 1;
-      break;
-    }
-    if (selectedFromEnd.length === 0 && usedChars + addition > HANDOFF_TOTAL_CHAR_BUDGET) {
-      const remaining = Math.max(600, HANDOFF_TOTAL_CHAR_BUDGET - usedChars - 40);
-      selectedFromEnd.unshift(truncateText(entry, remaining, '…（已按预算截断）'));
-      omittedCount = i;
-      break;
-    }
-    selectedFromEnd.unshift(entry);
-    usedChars += addition;
-  }
-
-  const headerLines = [`[前置阶段交付记录]`, intro, indexBlock];
-  if (omittedCount > 0) {
-    headerLines.push(
-      `（注：以上已省略更早 ${omittedCount} 个阶段内联详情，可从上方文档清单调用 \`read_stage_document\` 读取全文）`,
-    );
-  }
-
-  sections.push([...headerLines, ...selectedFromEnd].join('\n\n'));
+  sections.push([`[前置阶段交付记录]`, intro, ...bodyEntries].join('\n\n'));
   return sections.join('\n\n');
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DecisionOptionSchema,
+  DeliveryLevelSchema,
   MemoryTypeSchema,
   PipelineTemplateIdSchema,
   ReviewFindingSchema,
@@ -117,6 +118,7 @@ export const CreateRequirementInputSchema = z.object({
   templateId: PipelineTemplateIdSchema.optional(),
   roleIds: z.array(z.string().min(1)).optional(),
   acceptanceCriteria: z.array(z.string().min(1)).optional(),
+  deliveryLevel: DeliveryLevelSchema.optional(),
 });
 export type CreateRequirementInput = z.infer<typeof CreateRequirementInputSchema>;
 
@@ -146,6 +148,7 @@ export const PlannedRequirementInputSchema = z.object({
   initialBrief: z.string().min(1),
   acceptanceCriteria: z.array(z.string().min(1)).default([]),
   targetRequirementId: z.number().int().positive().optional(),
+  deliveryLevel: DeliveryLevelSchema.optional(),
 });
 export type PlannedRequirementInput = z.infer<typeof PlannedRequirementInputSchema>;
 

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ERROR_CODES } from '@shared/constants';
+import { computeStageRound, resolveEffectiveDeliveryMode } from '@shared/delivery-policy';
 import type { RequirementCardDto } from '@shared/domain';
 import {
   AskDecisionInputSchema,
@@ -220,8 +221,9 @@ export class WorkerToolsService {
     requirementId: number;
     summary: string;
     blocked?: boolean;
-    documentTitle?: string;
+    documentTitle?: string | null;
     documentPath?: string | null;
+    hasDocument?: boolean;
     duplicate: boolean;
   } {
     const parsed = ReportStageInputSchema.parse(rawArgs);
@@ -304,36 +306,52 @@ export class WorkerToolsService {
         }
       }
 
-      const priorStages = this.stageRepo
-        .listByRequirement(req.id)
-        .filter((s) => s.stageIndex < stage.stageIndex);
+      const allStages = this.stageRepo.listByRequirement(req.id);
+      const priorStages = allStages.filter((s) => s.stageIndex < stage.stageIndex);
       const isRevision = priorStages.some((s) => s.roleId === stage.roleId);
-      const documentTitle =
-        parsed.documentTitle?.trim() ||
-        inferDefaultDocumentTitle({
-          roleId: stage.roleId,
-          roleName: stage.roleSnapshot.roleName,
-          isRevision,
-        });
+      const stageRound = computeStageRound(allStages, stage);
+      const deliveryMode = resolveEffectiveDeliveryMode({
+        deliveryLevel: req.pipeline?.deliveryLevel ?? 'auto',
+        templateId: req.pipeline?.templateId ?? req.pipelineTemplateId ?? null,
+        requiresCommit: req.pipeline?.requiresCommit ?? true,
+        roleRound: stageRound,
+        reworkRound: req.reworkRound,
+      });
+      const trimmedNotes = parsed.notes?.trim() ?? '';
+      const hasExplicitDeliverable = Boolean(
+        parsed.documentTitle?.trim() &&
+          trimmedNotes &&
+          trimmedNotes !== parsed.summary.trim(),
+      );
+      const hasDocument = deliveryMode !== 'none' || hasExplicitDeliverable;
+      const documentTitle = hasDocument
+        ? parsed.documentTitle?.trim() ||
+          inferDefaultDocumentTitle({
+            roleId: stage.roleId,
+            roleName: stage.roleSnapshot.roleName,
+            isRevision,
+          })
+        : null;
       const filesTouched = parsed.filesTouched ?? [];
       const testsPassed = parsed.testsPassed ?? null;
       const bodyContent = parsed.notes?.trim() || parsed.summary;
-      const documentPath = this.stageDocStore
-        ? this.stageDocStore.writeStageDocument({
-            requirementId: req.id,
-            requirementTitle: req.title,
-            stageId: stage.id,
-            stageIndex: stage.stageIndex,
-            roleName: stage.roleSnapshot.roleName,
-            assignee: stage.roleSnapshot.assignee,
-            documentTitle,
-            summary: parsed.summary,
-            content: bodyContent,
-            filesTouched,
-            testsPassed,
-            format: stage.roleSnapshot.deliverableFormat ?? 'structured_markdown',
-          })
-        : null;
+      const documentPath =
+        hasDocument && this.stageDocStore
+          ? this.stageDocStore.writeStageDocument({
+              requirementId: req.id,
+              requirementTitle: req.title,
+              stageId: stage.id,
+              stageIndex: stage.stageIndex,
+              roleName: stage.roleSnapshot.roleName,
+              assignee: stage.roleSnapshot.assignee,
+              documentTitle: documentTitle!,
+              summary: parsed.summary,
+              content: bodyContent,
+              filesTouched,
+              testsPassed,
+              format: stage.roleSnapshot.deliverableFormat ?? 'structured_markdown',
+            })
+          : null;
 
       const isManagedActiveTurn = Boolean(
         req.activeExecutionId && this.turnIntentBuffer?.isTurnActive(req.activeExecutionId),
@@ -355,6 +373,8 @@ export class WorkerToolsService {
           notes: parsed.notes ?? null,
           documentTitle,
           documentPath,
+          deliveryMode,
+          hasDocument,
           recordedAt: Date.now(),
         });
       } else {
@@ -385,6 +405,8 @@ export class WorkerToolsService {
             notes: parsed.notes ?? null,
             documentTitle,
             documentPath,
+            deliveryMode,
+            hasDocument,
           },
         });
 
@@ -402,6 +424,8 @@ export class WorkerToolsService {
         verdict: effectiveVerdict,
         documentTitle,
         documentPath,
+        hasDocument,
+        deliveryMode,
         instruction:
           '阶段汇报已接收。请立即结束本轮输出，不要再调用工具或执行命令。',
       };

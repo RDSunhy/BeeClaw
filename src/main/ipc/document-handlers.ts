@@ -11,7 +11,8 @@ import {
 import { BeeclawError } from '@shared/result';
 import {
   inferDefaultDocumentTitle,
-  renderMarkdownToStandaloneHtml,
+  isRawHtmlDocument,
+  renderMarkdownToStandaloneHtmlWithShiki,
   resolveReportBodyContent,
 } from '@main/orchestrator/stage-document-store';
 import { wrapIpcHandler, type AppServices, type IpcRegistrar } from './register-all';
@@ -177,15 +178,14 @@ export function registerDocumentHandlers(
             roleName: stage.roleSnapshot.roleName,
             isRevision,
           });
+        rawText = resolveReportBodyContent(report, stage.outputSummary);
         if (
+          !rawText &&
           report?.documentPath &&
           docStore.isInsideArtifactsDir(report.documentPath) &&
           fs.existsSync(report.documentPath)
         ) {
           rawText = docStore.readDocumentFile(report.documentPath) ?? '';
-        }
-        if (!rawText) {
-          rawText = resolveReportBodyContent(report, stage.outputSummary);
         }
       }
 
@@ -202,10 +202,9 @@ export function registerDocumentHandlers(
 
       let outputContent = rawText;
       if (input.exportFormat === 'html') {
-        const isAlreadyHtml = /<!doctype\s+html|<html[\s>]/i.test(rawText.trim());
-        outputContent = isAlreadyHtml
+        outputContent = isRawHtmlDocument(rawText)
           ? rawText
-          : renderMarkdownToStandaloneHtml(title, rawText || '（无内容）');
+          : await renderMarkdownToStandaloneHtmlWithShiki(title, rawText || '（无内容）');
       }
 
       fs.mkdirSync(path.dirname(savePath), { recursive: true });
@@ -282,11 +281,10 @@ export function registerDocumentHandlers(
           );
         }
         fs.mkdirSync(path.dirname(previewPath), { recursive: true });
-        fs.writeFileSync(
-          previewPath,
-          renderMarkdownToStandaloneHtml(title, body || '（无内容）'),
-          'utf8',
-        );
+        const previewHtml = isRawHtmlDocument(body)
+          ? body
+          : await renderMarkdownToStandaloneHtmlWithShiki(title, body || '（无内容）');
+        fs.writeFileSync(previewPath, previewHtml, 'utf8');
         targetPath = previewPath;
       }
 

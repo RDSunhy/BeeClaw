@@ -15,6 +15,9 @@ import {
   PanelLeftOpen,
   X,
 } from 'lucide-react';
+import { formatRoleWithAssignee } from '@shared/constants';
+import { isRawHtmlDocument, renderMarkdownToStandaloneHtml } from '@shared/html-template';
+import { buildLiveHtmlReport } from '@renderer/utils/html-report-renderer';
 import { extractMarkdownToc } from '@renderer/utils/markdown-toc';
 import { MarkdownView } from '@renderer/components/common/MarkdownView';
 import { Button } from '@renderer/components/ui/Button';
@@ -47,7 +50,27 @@ export function DocumentViewerModal() {
   const [htmlMode, setHtmlMode] = useState<'preview' | 'source'>('preview');
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState<'md' | 'html' | null>(null);
+  const [appTheme, setAppTheme] = useState<'light' | 'dark'>(() =>
+    typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light'
+      ? 'light'
+      : 'dark',
+  );
+  const [renderedHtmlDoc, setRenderedHtmlDoc] = useState<string>('');
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const sync = () => {
+      setAppTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!modal) {
@@ -127,10 +150,46 @@ export function DocumentViewerModal() {
     };
   }, [modal]);
 
+  const isLegacyRawHtml = Boolean(docData && isRawHtmlDocument(docData.content));
+  const isHtmlView = Boolean(docData && (docData.format === 'html' || isLegacyRawHtml));
+
+  useEffect(() => {
+    if (!docData || !isHtmlView) {
+      setRenderedHtmlDoc('');
+      return;
+    }
+    if (isLegacyRawHtml) {
+      setRenderedHtmlDoc(docData.content);
+      return;
+    }
+    const subtitle = formatRoleWithAssignee(docData.roleName, docData.assignee);
+    // Immediate synchronous shell so iframe never flashes blank
+    setRenderedHtmlDoc(
+      renderMarkdownToStandaloneHtml(docData.title, docData.content, {
+        theme: appTheme,
+        subtitle,
+      }),
+    );
+    let cancelled = false;
+    void buildLiveHtmlReport({
+      title: docData.title,
+      markdown: docData.content,
+      theme: appTheme,
+      subtitle,
+    }).then((html) => {
+      if (!cancelled) {
+        setRenderedHtmlDoc(html);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [docData, isHtmlView, isLegacyRawHtml, appTheme]);
+
   const tocItems = useMemo(() => {
-    if (!docData || docData.format !== 'md') return [];
+    if (!docData || isHtmlView) return [];
     return extractMarkdownToc(docData.content);
-  }, [docData]);
+  }, [docData, isHtmlView]);
 
   if (!modal) return null;
 
@@ -226,9 +285,11 @@ export function DocumentViewerModal() {
                 <RadixDialog.Description className="text-[0.74rem] text-text-muted m-0 truncate">
                   {modal.source === 'handoff'
                     ? '阶段启动交接文档与上下文简报'
-                    : docData?.format === 'html'
-                      ? '单文件 HTML 交付成果（已在受限沙箱 preview 中运行）'
-                      : '结构化 Markdown 交付文档'}
+                    : isLegacyRawHtml
+                      ? '历史原生单文件 HTML 交付成果（已在受限沙箱 preview 中运行）'
+                      : isHtmlView
+                        ? 'Markdown 驱动 HTML 报告（前端统一模板渲染，支持目录/代码高亮/Mermaid）'
+                        : '结构化 Markdown 交付文档'}
                 </RadixDialog.Description>
               </div>
             </div>
@@ -347,14 +408,14 @@ export function DocumentViewerModal() {
                   {error}
                 </div>
               </div>
-            ) : docData?.format === 'html' ? (
+            ) : isHtmlView && docData ? (
               htmlMode === 'preview' ? (
                 <div className="flex-1 min-h-0 p-3 bg-bg-inset">
                   <iframe
                     data-testid="doc-viewer-html-iframe"
                     title={docData.title}
                     sandbox="allow-scripts"
-                    srcDoc={docData.content}
+                    srcDoc={renderedHtmlDoc || docData.content}
                     className="w-full h-full border border-border-subtle rounded-[0.55rem] bg-bg-surface"
                   />
                 </div>

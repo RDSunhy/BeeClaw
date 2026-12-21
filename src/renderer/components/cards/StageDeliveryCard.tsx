@@ -282,18 +282,20 @@ export function StageDeliveryCard({
         )
       }
     >
-      {/* Claude Artifact Deliverable Block + Diff/Verdict Badges */}
-      <ArtifactBlock
-        openTestId={`card-11-doc-chip-${payload.stageId}`}
-        exportTestId={onExportDocument ? `card-11-export-doc-${payload.stageId}` : undefined}
-        title={payload.documentTitle}
-        subtitle={`${payload.documentFormat.toUpperCase()} · ${formatRoleWithAssignee(payload.roleName, payload.assignee)}交付物 · 点击阅读`}
-        onOpen={onOpenDocument}
-        onExport={
-          onExportDocument ? () => void runBusy('export', onExportDocument) : undefined
-        }
-        exporting={busyAction === 'export'}
-      />
+      {/* Claude Artifact Deliverable Block (hidden when deliveryMode === 'none') */}
+      {payload.hasDocument !== false && payload.documentTitle ? (
+        <ArtifactBlock
+          openTestId={`card-11-doc-chip-${payload.stageId}`}
+          exportTestId={onExportDocument ? `card-11-export-doc-${payload.stageId}` : undefined}
+          title={payload.documentTitle}
+          subtitle={`${payload.documentFormat.toUpperCase()} · ${formatRoleWithAssignee(payload.roleName, payload.assignee)}交付物 · 点击阅读`}
+          onOpen={onOpenDocument}
+          onExport={
+            onExportDocument ? () => void runBusy('export', onExportDocument) : undefined
+          }
+          exporting={busyAction === 'export'}
+        />
+      ) : null}
 
       {(diffStats && diffStats.filesCount > 0) || payload.verdict ? (
         <div className="flex items-center gap-2 flex-wrap">

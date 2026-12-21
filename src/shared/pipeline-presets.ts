@@ -1,4 +1,5 @@
 import type {
+  DeliveryLevel,
   PipelineGateMode,
   PipelineNodeSpec,
   PipelineTemplateId,
@@ -74,6 +75,7 @@ export function buildPipelineSpec(params: {
   enabledRoles: readonly RoleDto[];
   explicitRoleIds?: readonly string[];
   primaryRoleId?: string;
+  deliveryLevel?: DeliveryLevel;
 }): RequirementPipelineSpec {
   const enabledById = new Map(params.enabledRoles.map((r) => [r.id, r]));
   const hasEnabled = (id: string) => enabledById.has(id);
@@ -192,6 +194,7 @@ export function buildPipelineSpec(params: {
   return {
     templateId,
     requiresCommit: templateId === 'analysis_only' ? false : hasWriteNode,
+    deliveryLevel: params.deliveryLevel ?? 'auto',
     nodes,
   };
 }

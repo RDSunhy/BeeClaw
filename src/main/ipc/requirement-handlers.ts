@@ -61,7 +61,13 @@ export function registerRequirementHandlers(
       const pendingFollowups = services.stageRepo.listPendingFollowups(req.id);
       const reportsByStageId = services.stageRepo.listStageReportsByRequirement(req.id);
       const documents: StageDocumentDto[] = stages
-        .filter((s) => s.status === 'done' || s.status === 'returned' || reportsByStageId.has(s.id))
+        .filter((s) => {
+          const report = reportsByStageId.get(s.id);
+          if (report?.hasDocument === false || report?.deliveryMode === 'none') {
+            return false;
+          }
+          return s.status === 'done' || s.status === 'returned' || Boolean(report);
+        })
         .map((s) => {
           const report = reportsByStageId.get(s.id);
           const isRevision = stages.some(
@@ -75,7 +81,19 @@ export function registerRequirementHandlers(
               isRevision,
             });
           const summary = (report?.summary || s.outputSummary || '').trim();
-          const content = resolveReportBodyContent(report, s.outputSummary);
+          let content = resolveReportBodyContent(report, s.outputSummary);
+          if (
+            !report?.notes &&
+            report?.documentPath &&
+            services.stageDocStore?.isInsideArtifactsDir(report.documentPath)
+          ) {
+            content = services.stageDocStore.readDocumentFile(report.documentPath) ?? content;
+          }
+          const format: 'md' | 'html' =
+            report?.documentPath?.toLowerCase().endsWith('.html') ||
+            s.roleSnapshot.deliverableFormat === 'html'
+              ? 'html'
+              : 'md';
           return {
             stageId: s.id,
             stageIndex: s.stageIndex,
@@ -83,7 +101,7 @@ export function registerRequirementHandlers(
             assignee: s.roleSnapshot.assignee,
             documentTitle,
             documentPath: report?.documentPath ?? null,
-            format: report?.documentPath?.toLowerCase().endsWith('.html') ? ('html' as const) : ('md' as const),
+            format,
             summary,
             content,
             filesTouched: report?.filesTouched ?? [],

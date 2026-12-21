@@ -149,6 +149,8 @@ export class MockAdapter implements AgentAdapter {
     }
     const rest = text.slice(startIdx + marker.length);
     const boundaryHeaders = [
+      '\n\n[代码审核员增量复审模式',
+      '\n\n[交付级别：',
       '\n\n[原始需求背景]',
       '\n\n[前置阶段交付记录]',
       '\n\n[项目代码地图]',

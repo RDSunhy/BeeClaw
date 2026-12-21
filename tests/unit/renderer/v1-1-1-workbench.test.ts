@@ -53,6 +53,7 @@ function makeReq(overrides: Partial<RequirementCardDto> = {}): RequirementCardDt
     pipeline: {
       templateId: 'quick_dev',
       requiresCommit: true,
+      deliveryLevel: 'auto',
       nodes: [
         {
           nodeId: 'node-dev',

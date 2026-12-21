@@ -597,13 +597,13 @@ export function RoleEditorModal() {
                         },
                         {
                           value: 'html',
-                          label: '原生 HTML 文档',
+                          label: 'HTML 报告视图',
                           testId: 'role-editor-format-html',
                         },
                       ]}
                     />
                     <span className="text-[0.74rem] text-text-muted">
-                      决定该角色完成阶段后产出的交付文档渲染形态，均支持模态窗阅读与导出。
+                      Worker 一律输出精简 Markdown 以节省 Token；选择「HTML 报告视图」时，阅读与导出自动套用带目录、代码高亮与 Mermaid 图表的精美 HTML 报告模板（历史原生 HTML 仍完整兼容）。
                     </span>
                   </div>
 

@@ -155,14 +155,40 @@ function MermaidBlock({ code }: { code: string }) {
 function CodeBlock({
   className,
   children,
+  richLayout = false,
 }: {
   className?: string;
   children?: ReactNode;
+  richLayout?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
   const text = String(children ?? '').replace(/\n$/, '');
   const lang = className?.replace('language-', '').trim().toLowerCase() || '';
   const isBlock = Boolean(className) || text.includes('\n');
+
+  useEffect(() => {
+    if (!richLayout || !isBlock || lang === 'mermaid' || !text.trim()) {
+      setHighlightedHtml(null);
+      return;
+    }
+    let cancelled = false;
+    const theme =
+      typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light'
+        ? 'github-light'
+        : 'github-dark';
+    void import('shiki')
+      .then((shiki) => shiki.codeToHtml(text, { lang: lang || 'text', theme }))
+      .then((html) => {
+        if (!cancelled) setHighlightedHtml(html);
+      })
+      .catch(() => {
+        if (!cancelled) setHighlightedHtml(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [richLayout, isBlock, lang, text]);
 
   if (isBlock && lang === 'mermaid') {
     return <MermaidBlock code={text} />;
@@ -195,9 +221,16 @@ function CodeBlock({
           {copied ? '已复制' : '复制'}
         </button>
       </div>
-      <pre className="mono m-0 p-2.5 overflow-x-auto text-[0.8rem] leading-relaxed text-text-primary">
-        <code>{text}</code>
-      </pre>
+      {highlightedHtml ? (
+        <div
+          className="mono p-2.5 overflow-x-auto text-[0.8rem] leading-relaxed [&_pre]:!m-0 [&_pre]:!p-0 [&_pre]:!bg-transparent"
+          dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+        />
+      ) : (
+        <pre className="mono m-0 p-2.5 overflow-x-auto text-[0.8rem] leading-relaxed text-text-primary">
+          <code>{text}</code>
+        </pre>
+      )}
     </div>
   );
 }
@@ -230,7 +263,9 @@ export function MarkdownView({
         remarkPlugins={[remarkGfm]}
         components={{
           code: ({ className: cName, children }) => (
-            <CodeBlock className={cName}>{children}</CodeBlock>
+            <CodeBlock className={cName} richLayout={richLayout}>
+              {children}
+            </CodeBlock>
           ),
           p: ({ children }) => <p className="m-0">{children}</p>,
           ul: ({ children }) => (

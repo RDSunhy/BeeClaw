@@ -101,9 +101,16 @@ export const PipelineNodeSpecSchema = z.object({
 });
 export type PipelineNodeSpec = z.infer<typeof PipelineNodeSpecSchema>;
 
+export const DeliveryLevelSchema = z.enum(['auto', 'brief', 'full']);
+export type DeliveryLevel = z.infer<typeof DeliveryLevelSchema>;
+
+export const EffectiveDeliveryModeSchema = z.enum(['none', 'brief', 'full']);
+export type EffectiveDeliveryMode = z.infer<typeof EffectiveDeliveryModeSchema>;
+
 export const RequirementPipelineSpecSchema = z.object({
   templateId: PipelineTemplateIdSchema,
   requiresCommit: z.boolean().default(true),
+  deliveryLevel: DeliveryLevelSchema.default('auto'),
   nodes: z.array(PipelineNodeSpecSchema).min(1),
 });
 export type RequirementPipelineSpec = z.infer<typeof RequirementPipelineSpecSchema>;
@@ -346,6 +353,7 @@ export const PlannedRequirementSpecSchema = z.object({
   targetRequirementId: z.number().int().positive().optional(),
   workspaceMode: WorkspaceModeSchema.optional(),
   workspaceConflictHint: z.string().optional(),
+  deliveryLevel: DeliveryLevelSchema.optional(),
 });
 export type PlannedRequirementSpec = z.infer<typeof PlannedRequirementSpecSchema>;
 
@@ -603,9 +611,11 @@ export const StageDeliveryCardPayloadSchema = z.object({
   verdict: ReviewVerdictSchema.nullable().default(null),
   findingsCount: z.number().int().nonnegative().default(0),
   summaryPoints: z.array(z.string()).default([]),
-  documentTitle: z.string().min(1),
+  documentTitle: z.string().default(''),
   documentFormat: z.enum(['md', 'html']).default('md'),
   documentPath: z.string().nullable().default(null),
+  hasDocument: z.boolean().default(true),
+  deliveryMode: EffectiveDeliveryModeSchema.optional(),
   workspaceMode: WorkspaceModeSchema.default('direct'),
   diffStats: z
     .object({

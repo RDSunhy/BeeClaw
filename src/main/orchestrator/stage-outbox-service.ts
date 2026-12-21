@@ -12,6 +12,11 @@ import type {
   StageDiagnosis,
 } from '@shared/domain';
 import { DEFAULT_WORKER_COMMON_PROMPT, RETRY_INTERRUPTED_PREFIX } from '@shared/constants';
+import {
+  computeStageRound,
+  isCodeReviewStage,
+  resolveEffectiveDeliveryMode,
+} from '@shared/delivery-policy';
 import { buildUpstreamHandoffContext, type StageReportSnapshot } from './handoff-context';
 import type { ProjectCodeMapService } from './codemap-service';
 
@@ -240,8 +245,30 @@ export class StageOutboxService {
           })
         : '';
 
-    const codeMap = this.codeMapService.getForWorker(params.project);
-    const recentWorklogs = this.worklogRepo.listRecentByProject(params.project.id, 3);
+    const stageRound = computeStageRound(params.allStages, params.stage);
+    const isReviewStage = isCodeReviewStage(params.stage, params.req);
+    const isIncrementalReReview = isReviewStage && stageRound >= 2;
+    const effectiveDeliveryMode = resolveEffectiveDeliveryMode({
+      deliveryLevel: params.req.pipeline?.deliveryLevel ?? 'auto',
+      templateId: params.req.pipeline?.templateId ?? params.req.pipelineTemplateId ?? null,
+      requiresCommit: params.req.pipeline?.requiresCommit ?? true,
+      roleRound: stageRound,
+      reworkRound: params.req.reworkRound,
+    });
+
+    const incrementalReReviewBlock = isIncrementalReReview
+      ? buildIncrementalReReviewBlock({
+          allStages: params.allStages,
+          currentStage: params.stage,
+          stageRound,
+          reportsByStageId: params.reportsByStageId,
+        })
+      : '';
+
+    const codeMap = isIncrementalReReview ? '' : this.codeMapService.getForWorker(params.project);
+    const recentWorklogs = isIncrementalReReview
+      ? []
+      : this.worklogRepo.listRecentByProject(params.project.id, 3);
     const worklogsBlock =
       recentWorklogs.length > 0
         ? `[项目近期已交付记录]\n${recentWorklogs
@@ -258,25 +285,36 @@ export class StageOutboxService {
       ? formatDiagnosisBlock(params.stage.diagnosis)
       : '';
 
-    const deliverableFormat = params.stage.roleSnapshot.deliverableFormat ?? 'structured_markdown';
     const deliverableFormatBlock =
-      deliverableFormat === 'html'
+      effectiveDeliveryMode === 'none'
         ? [
-            '[交付文档格式要求：原生 HTML（D75）]',
-            '- 调用 `report_stage` 时，`notes` 字段请直接输出**自包含单文件 HTML**（含完整 `<!DOCTYPE html>`、内联现代响应式 CSS、清晰目录导航或分节卡片，严禁引用任何外网 CDN 资源）。',
-            '- 同时 `summary` 字段**必须保持精简结构化 Markdown/纯文本（3–5 条核心要点）**，供主对话流摘要卡与下游角色直接读取，切勿把 HTML 源码塞进 `summary`。',
+            '[交付级别：纯文本精简结论（不生成交付文档）]',
+            '- 本次为纯问答 / 代码咨询 / 只读快查，**无需生成长文档、不落盘交付文档**。',
+            '- 调用 `report_stage` 时，直接把精简纯文本结论写入 `summary`，可留空 `notes` 且不填 `documentTitle`，严禁套用长文档大纲，严禁输出 `<html>`、`<style>` 或 HTML/CSS 骨架。',
           ].join('\n')
-        : [
-            '[交付文档格式要求：结构化 Markdown（D75）]',
-            '- 调用 `report_stage` 时，`notes` 字段请输出结构清晰的 Markdown：`# 文档标题` → `> 核心结论摘要` → `## 一、...` / `### 1.1 ...`。',
-            '- 流程/架构/状态机优先使用 **Mermaid 图表**（```` ```mermaid ````），对比项/字段表/验收清单优先使用 **Markdown 表格与 Checkbox**，严禁无层级大段纯文本。',
-            '- `summary` 字段请提炼 3–5 条核心要点，方便主对话流摘要展示。',
-          ].join('\n');
+        : effectiveDeliveryMode === 'brief'
+          ? [
+              '[交付级别：精简变更简报（brief）]',
+              '- 调用 `report_stage` 时，`notes` **仅允许输出 ≤15 行纯 Markdown**，严格只包含以下三项：',
+              '  1. **变更文件**（列表）',
+              '  2. **核心改动**（简明要点）',
+              '  3. **验证结果**（命令与通过情况）',
+              '- 禁止套用长文档大纲、背景铺垫，严禁输出 `<html>`、`<style>` 或整套 HTML/CSS 骨架。',
+              '- `summary` 请浓缩为 1–3 条核心要点。',
+            ].join('\n')
+          : [
+              '[交付级别：完整结构化 Markdown 文档（full）]',
+              '- 无论角色呈现偏好为何，调用 `report_stage` 时 `notes` **一律只输出精简的结构化 Markdown**：`# 文档标题` → `> 核心结论摘要` → `## 一、...` / `### 1.1 ...`。',
+              '- **严禁输出 `<!DOCTYPE html>`、`<html>`、`<style>` 或任何 HTML/CSS 骨架**（HTML 报告视图与导出由应用前端统一模板自动套壳渲染）。',
+              '- 流程/架构/状态机优先使用 **Mermaid 图表**（```` ```mermaid ````），对比项/字段表/验收清单优先使用 **Markdown 表格与 Checkbox**。',
+              '- `summary` 字段请提炼 3–5 条核心要点，方便主对话流摘要展示与下游交接。',
+            ].join('\n');
 
     const promptParts = [
       params.stage.inputSource === 'recovery_resume' ? RETRY_INTERRUPTED_PREFIX : '',
       params.stage.roleSnapshot.guideMarkdown.trim(),
       `[任务指令]\n${params.stage.promptSummary}`,
+      incrementalReReviewBlock,
       params.shiftHandoverFacts ? `[上下文换班交接事实]\n${params.shiftHandoverFacts}` : '',
       diagnosisBlock,
       outboxText ? `[最新追加消息]\n${outboxText}` : '',
@@ -310,4 +348,68 @@ function formatDiagnosisBlock(diagnosis: StageDiagnosis): string {
       : []),
     `- 实施修复计划：${diagnosis.fixPlan}`,
   ].join('\n');
+}
+
+function buildIncrementalReReviewBlock(params: {
+  allStages: RequirementStageDto[];
+  currentStage: RequirementStageDto;
+  stageRound: number;
+  reportsByStageId: Map<string, StageReportSnapshot>;
+}): string {
+  const { allStages, currentStage, stageRound, reportsByStageId } = params;
+  const priorStages = allStages
+    .filter(
+      (s) =>
+        s.id !== currentStage.id &&
+        s.stageIndex < currentStage.stageIndex &&
+        (s.status === 'done' || s.status === 'returned'),
+    )
+    .sort((a, b) => a.stageIndex - b.stageIndex);
+
+  const prevReviewStage = [...priorStages]
+    .reverse()
+    .find((s) => s.roleId === currentStage.roleId);
+  const prevReviewReport = prevReviewStage
+    ? reportsByStageId.get(prevReviewStage.id)
+    : undefined;
+
+  const latestDevAfterPrevReview = [...priorStages]
+    .reverse()
+    .find(
+      (s) =>
+        s.roleSnapshot.accessMode === 'write' &&
+        (!prevReviewStage || s.stageIndex > prevReviewStage.stageIndex),
+    );
+  const latestDevReport = latestDevAfterPrevReview
+    ? reportsByStageId.get(latestDevAfterPrevReview.id)
+    : undefined;
+
+  const lines = [
+    `[代码审核员增量复审模式（第 ${stageRound} 轮复审）]`,
+    '- 本轮为**增量复审**：请仅核验「上一轮审查提出的未关闭问题清单 + 本轮开发新增的增量改动 / Git Diff」。',
+    '- 确认上一轮问题已修复且无明显回归，即可直接提交 `verdict: "pass"` 放行。',
+    '- **严禁在复审轮次重新全量扫库或发散提出无关的新需求**。',
+  ];
+
+  const findings = prevReviewReport?.findings ?? [];
+  if (findings.length > 0) {
+    lines.push('上一轮审查未关闭问题清单：');
+    findings.slice(0, 12).forEach((f, idx) => {
+      const loc = f.file ? `${f.file}${f.line ? `:${f.line}` : ''} — ` : '';
+      lines.push(
+        `${idx + 1}. [${f.severity}] ${loc}${f.message}${f.suggestion ? `（建议：${f.suggestion}）` : ''}`,
+      );
+    });
+  } else if (prevReviewReport?.summary || prevReviewStage?.outputSummary) {
+    lines.push(
+      `上一轮审查结论：${(prevReviewReport?.summary || prevReviewStage?.outputSummary || '').trim().slice(0, 300)}`,
+    );
+  }
+
+  const incrementalFiles = latestDevReport?.filesTouched ?? [];
+  if (incrementalFiles.length > 0) {
+    lines.push(`本轮开发增量改动文件：${incrementalFiles.slice(0, 20).join(', ')}`);
+  }
+
+  return lines.join('\n');
 }

@@ -1,5 +1,6 @@
 import type {
   DecisionOption,
+  EffectiveDeliveryMode,
   ReviewFinding,
   ReviewVerdict,
   StageDiagnosis,
@@ -43,6 +44,8 @@ export type BufferedWorkerIntent =
       notes: string | null;
       documentTitle: string | null;
       documentPath: string | null;
+      deliveryMode?: EffectiveDeliveryMode;
+      hasDocument?: boolean;
       recordedAt: number;
     };
 
