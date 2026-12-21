@@ -9,6 +9,7 @@ import {
   type RequirementStatus,
   type ReviewKind,
   type RoleDto,
+  type UsageSummaryDto,
 } from '@shared/domain';
 
 export const MAX_DRAFT_IMAGES = 4;
@@ -482,4 +483,55 @@ export function normalizeConfirmCardPayload(raw: unknown): ConfirmCardPayload | 
     return parsed.data;
   }
   return null;
+}
+
+/**
+ * Formats a raw token count into a compact human-friendly string (`0`, `k`, `M`, `B`).
+ */
+export function formatCompactTokenCount(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) {
+    return '0';
+  }
+  const n = Math.round(tokens);
+  if (n < 1_000) {
+    return String(n);
+  }
+  if (n < 99_950) {
+    return `${(n / 1_000).toFixed(1)}k`;
+  }
+  if (n < 999_500) {
+    return `${Math.round(n / 1_000)}k`;
+  }
+  if (n < 9_995_000) {
+    return `${(n / 1_000_000).toFixed(2)}M`;
+  }
+  if (n < 99_950_000) {
+    return `${(n / 1_000_000).toFixed(1)}M`;
+  }
+  if (n < 999_500_000) {
+    return `${Math.round(n / 1_000_000)}M`;
+  }
+  const billions = n / 1_000_000_000;
+  return billions < 99.95 ? `${billions.toFixed(1)}B` : `${Math.round(billions)}B`;
+}
+
+/**
+ * Formats the topbar token/quota capsule without exposing confusing "降级" wording.
+ * When window quota is readable: `12.2k` + `· 72%` / `1.25M` + `· 72%`.
+ * Otherwise: `12.2k tok` / `1.25M tok`.
+ */
+export function formatTopbarUsageLabel(
+  usage: Pick<UsageSummaryDto, 'sessionTotalTokens' | 'quotaReadable' | 'quotaPercent'>,
+): { primary: string; secondary: string | null } {
+  const compactTokens = formatCompactTokenCount(usage.sessionTotalTokens);
+  if (usage.quotaReadable && usage.quotaPercent !== null) {
+    return {
+      primary: compactTokens,
+      secondary: `· ${usage.quotaPercent}%`,
+    };
+  }
+  return {
+    primary: `${compactTokens} tok`,
+    secondary: null,
+  };
 }

@@ -27,6 +27,8 @@ export function App() {
 
   const settings = useSettingsStore((s) => s.settings);
   const setUpdaterState = useSettingsStore((s) => s.setUpdaterState);
+  const activeProjectId = useWorkspaceStore((s) => s.activeProject?.id ?? null);
+  const activeSessionId = useChatStore((s) => s.activeSessionId);
 
   useEffect(() => {
     void bootstrap();
@@ -34,6 +36,12 @@ export function App() {
     const unsubs = [
       window.beeclaw.onRouterStream((ev) => {
         handleRouterStream(ev);
+        if (
+          (ev.phase === 'completed' || ev.phase === 'aborted' || ev.phase === 'error') &&
+          ev.sessionId === useChatStore.getState().activeSessionId
+        ) {
+          void refreshUsage();
+        }
       }),
       window.beeclaw.onMessageUpserted((ev) => {
         upsertMessage(ev.sessionId, ev.message);
@@ -46,7 +54,9 @@ export function App() {
           setCapsule(ev.capsule);
           void refreshSessions(activeProj.id);
         }
-        void refreshUsage();
+        if (ev.sessionId === useChatStore.getState().activeSessionId) {
+          void refreshUsage();
+        }
       }),
       window.beeclaw.onWorkerEventsBatch((ev) => {
         appendWorkerEvents(ev.requirementId, ev.events);
@@ -91,6 +101,11 @@ export function App() {
     setUpdaterState,
     upsertRequirement,
   ]);
+
+  // Immediately refresh session token usage whenever the user switches project or session
+  useEffect(() => {
+    void refreshUsage(activeProjectId ?? undefined, activeSessionId);
+  }, [activeProjectId, activeSessionId, refreshUsage]);
 
   // Listen for OS dark/light theme changes when themeMode === 'system'
   useEffect(() => {

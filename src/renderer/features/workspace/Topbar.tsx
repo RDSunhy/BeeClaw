@@ -18,6 +18,7 @@ import { useOverlayStore } from '@renderer/stores/use-overlay-store';
 import { useSettingsStore } from '@renderer/stores/use-settings-store';
 import { useTaskStore } from '@renderer/stores/use-task-store';
 import { useWorkspaceStore } from '@renderer/stores/use-workspace-store';
+import { formatTopbarUsageLabel } from '@renderer/utils/ux-helpers';
 
 export function Topbar() {
   const activeProject = useWorkspaceStore((s) => s.activeProject);
@@ -93,6 +94,7 @@ export function Topbar() {
   const routerEngineLabel = ENGINE_LABELS[settings.routerEngine];
   const routerReady = Boolean(engineHealth?.routerReady);
   const isWorkbenchOpen = !taskPanelCollapsed || openReqId !== null;
+  const usageLabel = formatTopbarUsageLabel(usage);
 
   async function handlePauseAll() {
     if (!activeProject) return;
@@ -185,19 +187,24 @@ export function Topbar() {
 
         <Popover
           open={usagePopoverOpen}
-          onOpenChange={setUsagePopoverOpen}
+          onOpenChange={(open) => {
+            setUsagePopoverOpen(open);
+            if (open) {
+              void refreshUsage();
+            }
+          }}
           widthClass="w-[23rem]"
           trigger={
             <button
               type="button"
               data-testid="topbar-usage-capsule"
-              title="查看 Token 用量与额度"
+              title={`当前会话累计 ${usage.sessionTotalTokens.toLocaleString()} tokens · 点击查看用量与额度明细`}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-[0.45rem] text-[0.76rem] text-text-secondary hover:text-text-primary hover:bg-bg-hover whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <span className="mono">{(usage.sessionTotalTokens / 1000).toFixed(1)}k</span>
-              <span className="text-text-muted text-[0.72rem]">
-                · {usage.quotaReadable && usage.quotaPercent !== null ? `${usage.quotaPercent}%` : '降级'}
-              </span>
+              <span className="mono">{usageLabel.primary}</span>
+              {usageLabel.secondary ? (
+                <span className="text-text-muted text-[0.72rem]">{usageLabel.secondary}</span>
+              ) : null}
             </button>
           }
         >
@@ -217,24 +224,43 @@ export function Topbar() {
               {usage.quotaReadable && usage.quotaPercent !== null ? (
                 <div>订阅窗口剩余额度：{usage.quotaPercent}%</div>
               ) : (
-                <div>{usage.quotaLabel}</div>
+                <div>当前引擎/模型暂不提供订阅窗口额度查询</div>
               )}
             </div>
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5">
               <div className="flex justify-between text-text-secondary">
                 <span>当前会话累计 Token</span>
-                <span className="mono font-semibold text-text-primary">
+                <span
+                  data-testid="usage-session-total-tokens"
+                  className="mono font-semibold text-text-primary"
+                >
                   {usage.sessionTotalTokens.toLocaleString()}
                 </span>
               </div>
-              {usage.requirementTokens.map((item) => (
-                <div key={item.requirementId} className="flex justify-between text-[0.76rem] text-text-muted">
-                  <span className="truncate">
-                    #{item.requirementId} {item.title}
-                  </span>
-                  <span className="mono shrink-0">{item.totalTokens.toLocaleString()}</span>
-                </div>
-              ))}
+              <div className="flex justify-between text-[0.76rem] text-text-secondary pt-1 border-t border-border-subtle/70">
+                <span>当前会话 Router Token</span>
+                <span data-testid="usage-router-tokens" className="mono shrink-0">
+                  {usage.routerTokens.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1 pt-1 border-t border-border-subtle/70">
+                <span className="text-[0.72rem] text-text-muted">各需求 Token 明细</span>
+                {usage.requirementTokens.length > 0 ? (
+                  usage.requirementTokens.map((item) => (
+                    <div
+                      key={item.requirementId}
+                      className="flex justify-between gap-2 text-[0.76rem] text-text-muted min-w-0"
+                    >
+                      <span className="truncate min-w-0">
+                        #{item.requirementId} {item.title}
+                      </span>
+                      <span className="mono shrink-0">{item.totalTokens.toLocaleString()}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-[0.74rem] text-text-muted">当前会话暂无需求消耗</div>
+                )}
+              </div>
             </div>
             <div className="pt-1 border-t border-border-subtle flex justify-end">
               <Button

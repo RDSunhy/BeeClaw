@@ -114,16 +114,23 @@ async function computeEngineHealth(
     routerStatusMessage,
     quotaReadable: isMockRouter ? false : quota.readable,
     quotaPercent: isMockRouter ? null : quota.percent,
-    quotaLabel: isMockRouter ? 'Mock 引擎（仅显示会话 Token 统计）' : quota.label,
+    quotaLabel:
+      !isMockRouter && quota.readable && quota.percent !== null
+        ? quota.label
+        : '当前引擎/模型暂不提供订阅窗口额度查询',
   };
 }
 
-async function computeUsageSummary(
+export async function computeUsageSummary(
   services: AppServices,
   projectId?: string,
   sessionId?: string,
 ): Promise<UsageSummaryDto> {
   const health = await computeEngineHealth(services, false);
+  const quotaLabel =
+    health.quotaReadable && health.quotaPercent !== null
+      ? health.quotaLabel
+      : '当前引擎/模型暂不提供订阅窗口额度查询';
   if (!projectId || !sessionId) {
     return {
       sessionTotalTokens: 0,
@@ -131,17 +138,24 @@ async function computeUsageSummary(
       requirementTokens: [],
       quotaReadable: health.quotaReadable,
       quotaPercent: health.quotaPercent,
-      quotaLabel: health.quotaLabel,
+      quotaLabel,
     };
   }
 
   const reqs = services.reqRepo.listBySession(projectId, sessionId);
-  const requirementTokens = reqs.map((req) => ({
-    requirementId: req.id,
-    title: req.title,
-    totalTokens: req.usage?.totalTokens ?? 0,
-    contextPercent: req.usage?.contextPercent ?? null,
-  }));
+  const requirementTokens = reqs.map((req) => {
+    const stages = services.stageRepo.listByRequirement(req.id);
+    const totalTokens =
+      stages.length > 0
+        ? stages.reduce((acc, st) => acc + (st.usage?.totalTokens ?? 0), 0)
+        : (req.usage?.totalTokens ?? 0);
+    return {
+      requirementId: req.id,
+      title: req.title,
+      totalTokens,
+      contextPercent: req.usage?.contextPercent ?? null,
+    };
+  });
   const reqSum = requirementTokens.reduce((acc, item) => acc + item.totalTokens, 0);
   const routerTokens = services.routerLoop.getSessionRouterTokens(sessionId);
 
@@ -151,7 +165,7 @@ async function computeUsageSummary(
     requirementTokens,
     quotaReadable: health.quotaReadable,
     quotaPercent: health.quotaPercent,
-    quotaLabel: health.quotaLabel,
+    quotaLabel,
   };
 }
 

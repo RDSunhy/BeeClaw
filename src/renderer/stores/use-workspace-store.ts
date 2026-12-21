@@ -60,7 +60,7 @@ interface WorkspaceState {
   ) => Promise<EngineModelCatalogDto | null>;
   refreshEngineHealth: () => Promise<void>;
   recheckEngine: () => Promise<void>;
-  refreshUsage: () => Promise<void>;
+  refreshUsage: (projectId?: string, sessionId?: string | null) => Promise<void>;
   setCapsule: (capsule: GlobalCapsuleSummary) => void;
   syncProjectPausedCount: (projectId: string, pausedCount: number) => void;
   setProjectBranch: (projectId: string, baseBranch: string) => void;
@@ -85,10 +85,11 @@ const DEFAULT_USAGE: UsageSummaryDto = {
   requirementTokens: [],
   quotaReadable: false,
   quotaPercent: null,
-  quotaLabel: 'Mock / 窗口额度不可用（优雅降级）',
+  quotaLabel: '当前引擎/模型暂不提供订阅窗口额度查询',
 };
 
 let healthMutationSeq = 0;
+let usageMutationSeq = 0;
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   initialized: false,
@@ -278,14 +279,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     ]);
   },
 
-  refreshUsage: async () => {
-    const activeProject = get().activeProject;
-    const activeSessionId = useChatStore.getState().activeSessionId;
+  refreshUsage: async (projectIdArg, sessionIdArg) => {
+    const mySeq = ++usageMutationSeq;
+    const projectId =
+      projectIdArg !== undefined ? projectIdArg : get().activeProject?.id;
+    const sessionId =
+      sessionIdArg !== undefined ? sessionIdArg : useChatStore.getState().activeSessionId;
+    if (!projectId || !sessionId) {
+      set((state) => ({
+        usage: {
+          ...state.usage,
+          sessionTotalTokens: 0,
+          routerTokens: 0,
+          requirementTokens: [],
+        },
+      }));
+      return;
+    }
     const res = await window.beeclaw.refreshUsage({
-      projectId: activeProject?.id,
-      sessionId: activeSessionId ?? undefined,
+      projectId,
+      sessionId,
     });
-    if (res.ok) {
+    if (res.ok && mySeq === usageMutationSeq) {
       set({ usage: res.data });
     }
   },
