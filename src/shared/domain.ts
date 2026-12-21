@@ -397,6 +397,8 @@ export const StageBriefSchema = z.object({
   roleName: z.string().min(1),
   assignee: z.string(),
   status: StageStatusSchema,
+  startedAt: z.string().nullable().optional(),
+  endedAt: z.string().nullable().optional(),
 });
 export type StageBrief = z.infer<typeof StageBriefSchema>;
 

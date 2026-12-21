@@ -16,6 +16,7 @@ export interface TopologyNode {
   round: number;
   label: string;
   sublabel: string;
+  durationLabel: string | null;
   status: StageStatus;
   visualState: TopologyNodeVisualState;
   clickable: boolean;
@@ -44,11 +45,66 @@ export interface TopologyReworkArc {
 
 export interface TopologyGraph {
   reqId: number;
+  orientation: 'vertical';
   viewBoxWidth: number;
   viewBoxHeight: number;
   nodes: TopologyNode[];
   edges: TopologyEdge[];
   reworkArcs: TopologyReworkArc[];
+}
+
+export const TOPOLOGY_NODE_WIDTH = 232;
+export const TOPOLOGY_NODE_HEIGHT = 48;
+export const TOPOLOGY_VERTICAL_GAP = 28;
+export const TOPOLOGY_START_X = 16;
+export const TOPOLOGY_START_Y = 12;
+
+export const TOPOLOGY_ZOOM_MIN = 0.5;
+export const TOPOLOGY_ZOOM_MAX = 1.6;
+export const TOPOLOGY_ZOOM_DEFAULT = 1.0;
+export const TOPOLOGY_ZOOM_STEP = 0.1;
+
+export function clampTopologyZoom(scale: number): number {
+  if (!Number.isFinite(scale)) return TOPOLOGY_ZOOM_DEFAULT;
+  const clamped = Math.max(TOPOLOGY_ZOOM_MIN, Math.min(TOPOLOGY_ZOOM_MAX, scale));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function stepTopologyZoom(current: number, deltaSteps: number): number {
+  const next = current + deltaSteps * TOPOLOGY_ZOOM_STEP;
+  return clampTopologyZoom(Math.round(next * 10) / 10);
+}
+
+export function computeWheelTopologyZoom(current: number, deltaY: number): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) {
+    return clampTopologyZoom(current);
+  }
+  const factor = deltaY < 0 ? 1 : -1;
+  return clampTopologyZoom(current + factor * 0.08);
+}
+
+export function formatTopologyDuration(
+  startedAt?: string | null,
+  endedAt?: string | null,
+  nowMs: number = Date.now(),
+): string | null {
+  if (!startedAt) return null;
+  const startMs = Date.parse(startedAt);
+  if (!Number.isFinite(startMs)) return null;
+  const endMs = endedAt ? Date.parse(endedAt) : nowMs;
+  if (!Number.isFinite(endMs)) return null;
+  const elapsedSec = Math.max(0, Math.floor((endMs - startMs) / 1000));
+  if (elapsedSec < 60) {
+    return `${elapsedSec}s`;
+  }
+  const mins = Math.floor(elapsedSec / 60);
+  const secs = elapsedSec % 60;
+  if (mins < 60) {
+    return `${mins}m ${String(secs).padStart(2, '0')}s`;
+  }
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return `${hours}h ${String(remMins).padStart(2, '0')}m`;
 }
 
 function getCurrentWaitSublabel(req: RequirementCardDto): string {
@@ -107,8 +163,12 @@ function resolveVisualState(
   return { visualState: 'pending', sublabel: '待执行', clickable: false };
 }
 
-/** Builds a read-only SVG pipeline topology layout from RequirementCardDto stage summaries. */
-export function buildTopologyGraph(req: RequirementCardDto): TopologyGraph {
+/** Builds a read-only vertical SVG pipeline topology layout with right-side rework lane. */
+export function buildTopologyGraph(
+  req: RequirementCardDto,
+  options?: { nowMs?: number },
+): TopologyGraph {
+  const nowMs = options?.nowMs ?? Date.now();
   const stages: StageBrief[] =
     req.stageSummaries && req.stageSummaries.length > 0
       ? req.stageSummaries
@@ -117,6 +177,11 @@ export function buildTopologyGraph(req: RequirementCardDto): TopologyGraph {
             id: req.currentStageId || `req-${req.id}-stage`,
             roleName: req.roleName,
             assignee: req.assignee,
+            startedAt: req.stageStartedAt,
+            endedAt:
+              req.status === 'completed' || req.status === 'stopped' || req.status === 'failed'
+                ? req.updatedAt
+                : null,
             status:
               req.status === 'running'
                 ? 'running'
@@ -140,12 +205,6 @@ export function buildTopologyGraph(req: RequirementCardDto): TopologyGraph {
   });
 
   const seenByRole = new Map<string, number>();
-  const nodeWidth = stages.length <= 3 ? 114 : 96;
-  const nodeHeight = 42;
-  const gap = stages.length <= 3 ? 34 : 22;
-  const startX = 6;
-  const nodeY = 10;
-
   const nodes: TopologyNode[] = stages.map((st, idx) => {
     const round = (seenByRole.get(st.roleName) ?? 0) + 1;
     seenByRole.set(st.roleName, round);
@@ -160,6 +219,18 @@ export function buildTopologyGraph(req: RequirementCardDto): TopologyGraph {
     const { visualState, sublabel, clickable } = inferredReworkReturn
       ? { visualState: 'returned' as const, sublabel: '↩ 打回修改', clickable: true }
       : resolveVisualState(st, req);
+    const durationStart =
+      st.startedAt ?? (st.id === req.currentStageId ? req.stageStartedAt : null);
+    const durationEnd =
+      st.endedAt ??
+      (visualState === 'active'
+        ? null
+        : st.status === 'done' || st.status === 'failed' || st.status === 'stopped'
+          ? req.updatedAt
+          : null);
+    const durationLabel =
+      visualState === 'pending' ? null : formatTopologyDuration(durationStart, durationEnd, nowMs);
+
     return {
       stageId: st.id,
       roleName: st.roleName,
@@ -167,13 +238,14 @@ export function buildTopologyGraph(req: RequirementCardDto): TopologyGraph {
       round,
       label: hasMultiple ? `${st.roleName} #${round}` : st.roleName,
       sublabel,
+      durationLabel,
       status: st.status,
       visualState,
       clickable,
-      x: startX + idx * (nodeWidth + gap),
-      y: nodeY,
-      width: nodeWidth,
-      height: nodeHeight,
+      x: TOPOLOGY_START_X,
+      y: TOPOLOGY_START_Y + idx * (TOPOLOGY_NODE_HEIGHT + TOPOLOGY_VERTICAL_GAP),
+      width: TOPOLOGY_NODE_WIDTH,
+      height: TOPOLOGY_NODE_HEIGHT,
     };
   });
 
@@ -181,12 +253,13 @@ export function buildTopologyGraph(req: RequirementCardDto): TopologyGraph {
   for (let i = 0; i < nodes.length - 1; i += 1) {
     const from = nodes[i];
     const to = nodes[i + 1];
+    const cx = from.x + from.width / 2;
     edges.push({
       id: `edge-${from.stageId}-${to.stageId}`,
-      x1: from.x + from.width,
-      y1: from.y + from.height / 2,
-      x2: to.x,
-      y2: to.y + to.height / 2,
+      x1: cx,
+      y1: from.y + from.height,
+      x2: cx,
+      y2: to.y,
       dashed: to.visualState === 'pending',
     });
   }
@@ -198,26 +271,30 @@ export function buildTopologyGraph(req: RequirementCardDto): TopologyGraph {
     const next = nodes[i + 1];
     if (curr.visualState === 'returned') {
       reworkCount += 1;
-      const x1 = curr.x + curr.width / 2;
-      const x2 = next.x + next.width / 2;
-      const yBase = curr.y + curr.height;
-      const controlY = yBase + 28;
+      const xEdge = curr.x + curr.width;
+      const y1 = curr.y + curr.height / 2;
+      const y2 = next.y + next.height / 2;
+      const ctrlX = xEdge + 36;
       reworkArcs.push({
         id: `rework-${curr.stageId}-${next.stageId}`,
-        path: `M ${x1} ${yBase} C ${x1} ${controlY}, ${x2} ${controlY}, ${x2} ${yBase}`,
-        labelX: (x1 + x2) / 2,
-        labelY: yBase + 34,
+        path: `M ${xEdge} ${y1} C ${ctrlX} ${y1}, ${ctrlX} ${y2}, ${xEdge} ${y2}`,
+        labelX: ctrlX + 6,
+        labelY: (y1 + y2) / 2 + 4,
         label: `审查打回 · 第 ${reworkCount} 轮`,
       });
     }
   }
 
-  const contentRight = nodes.length > 0 ? nodes[nodes.length - 1].x + nodeWidth + 6 : 430;
-  const viewBoxWidth = Math.max(430, contentRight);
-  const viewBoxHeight = reworkArcs.length > 0 ? 96 : 64;
+  const lastBottom =
+    nodes.length > 0
+      ? nodes[nodes.length - 1].y + TOPOLOGY_NODE_HEIGHT + TOPOLOGY_START_Y
+      : 72;
+  const viewBoxWidth = reworkArcs.length > 0 ? 416 : 264;
+  const viewBoxHeight = Math.max(72, lastBottom);
 
   return {
     reqId: req.id,
+    orientation: 'vertical',
     viewBoxWidth,
     viewBoxHeight,
     nodes,

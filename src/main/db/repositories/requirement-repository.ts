@@ -218,10 +218,16 @@ export class RequirementRepository {
 
     const stageRows = this.db
       .prepare(
-        `SELECT id, role_snapshot_json, status FROM requirement_stages
+        `SELECT id, role_snapshot_json, status, started_at, ended_at FROM requirement_stages
          WHERE requirement_id = ? ORDER BY stage_index ASC`,
       )
-      .all(row.id) as Array<{ id: string; role_snapshot_json: string; status: StageStatus }>;
+      .all(row.id) as Array<{
+      id: string;
+      role_snapshot_json: string;
+      status: StageStatus;
+      started_at: string | null;
+      ended_at: string | null;
+    }>;
     const stageSummaries: StageBrief[] = stageRows.map((s) => {
       const snap = safeJson<RoleSnapshot | null>(s.role_snapshot_json, null);
       return {
@@ -229,6 +235,8 @@ export class RequirementRepository {
         roleName: snap?.roleName ?? '',
         assignee: snap?.assignee ?? '',
         status: s.status,
+        startedAt: s.started_at,
+        endedAt: s.ended_at,
       };
     });
 

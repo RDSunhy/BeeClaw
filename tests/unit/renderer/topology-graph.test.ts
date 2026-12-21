@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { RequirementCardDto, StageBrief } from '../../../src/shared/domain';
-import { buildTopologyGraph } from '../../../src/renderer/utils/topology-graph';
+import {
+  TOPOLOGY_NODE_HEIGHT,
+  TOPOLOGY_NODE_WIDTH,
+  buildTopologyGraph,
+  clampTopologyZoom,
+  computeWheelTopologyZoom,
+  formatTopologyDuration,
+  stepTopologyZoom,
+} from '../../../src/renderer/utils/topology-graph';
 
 function makeReq(overrides: Partial<RequirementCardDto> = {}): RequirementCardDto {
   return {
@@ -55,57 +63,105 @@ function makeReq(overrides: Partial<RequirementCardDto> = {}): RequirementCardDt
   };
 }
 
-describe('topology-graph builder', () => {
-  it('builds linear nodes and rework arcs with multi-round labels', () => {
+describe('topology-graph vertical builder and zoom helpers', () => {
+  it('builds vertical top-to-bottom nodes with right-side rework arcs and duration labels', () => {
     const stageSummaries: StageBrief[] = [
-      { id: 'st-dev-1', roleName: '开发工程师', assignee: '阿码', status: 'done' },
-      { id: 'st-rev-1', roleName: '代码审核员', assignee: '墨鱼', status: 'returned' },
-      { id: 'st-dev-2', roleName: '开发工程师', assignee: '阿码', status: 'running' },
+      {
+        id: 'st-dev-1',
+        roleName: '开发工程师',
+        assignee: '阿码',
+        status: 'done',
+        startedAt: '2026-01-01T00:00:00.000Z',
+        endedAt: '2026-01-01T00:00:18.000Z',
+      },
+      {
+        id: 'st-rev-1',
+        roleName: '代码审核员',
+        assignee: '墨鱼',
+        status: 'returned',
+        startedAt: '2026-01-01T00:00:20.000Z',
+        endedAt: '2026-01-01T00:01:24.000Z',
+      },
+      {
+        id: 'st-dev-2',
+        roleName: '开发工程师',
+        assignee: '阿码',
+        status: 'running',
+        startedAt: '2026-01-01T00:01:30.000Z',
+        endedAt: null,
+      },
       { id: 'st-rev-2', roleName: '代码审核员', assignee: '墨鱼', status: 'queued' },
     ];
 
+    const nowMs = Date.parse('2026-01-01T00:01:42.000Z');
     const graph = buildTopologyGraph(
       makeReq({
         currentStageId: 'st-dev-2',
         status: 'running',
         stageSummaries,
       }),
+      { nowMs },
     );
 
+    expect(graph.orientation).toBe('vertical');
     expect(graph.nodes).toHaveLength(4);
     expect(graph.edges).toHaveLength(3);
     expect(graph.reworkArcs).toHaveLength(1);
 
+    // Every node shares X and flows strictly downward with spacious card dimensions
+    const xs = graph.nodes.map((n) => n.x);
+    expect(new Set(xs).size).toBe(1);
+    for (let i = 0; i < graph.nodes.length; i += 1) {
+      expect(graph.nodes[i].width).toBe(TOPOLOGY_NODE_WIDTH);
+      expect(graph.nodes[i].height).toBe(TOPOLOGY_NODE_HEIGHT);
+      if (i > 0) {
+        expect(graph.nodes[i].y).toBeGreaterThan(graph.nodes[i - 1].y + graph.nodes[i - 1].height);
+      }
+    }
+
     expect(graph.nodes[0]).toMatchObject({
       stageId: 'st-dev-1',
       label: '开发工程师 #1',
+      durationLabel: '18s',
       visualState: 'done',
       clickable: true,
     });
     expect(graph.nodes[1]).toMatchObject({
       stageId: 'st-rev-1',
       label: '代码审核员 #1',
+      durationLabel: '1m 04s',
       visualState: 'returned',
       clickable: true,
     });
     expect(graph.nodes[2]).toMatchObject({
       stageId: 'st-dev-2',
       label: '开发工程师 #2',
+      durationLabel: '12s',
       visualState: 'active',
       clickable: true,
     });
     expect(graph.nodes[3]).toMatchObject({
       stageId: 'st-rev-2',
       label: '代码审核员 #2',
+      durationLabel: null,
       visualState: 'pending',
       clickable: false,
     });
 
+    // Vertical main-chain edges connect bottom center -> top center
+    expect(graph.edges[0].x1).toBe(graph.edges[0].x2);
+    expect(graph.edges[0].y1).toBe(graph.nodes[0].y + graph.nodes[0].height);
+    expect(graph.edges[0].y2).toBe(graph.nodes[1].y);
     expect(graph.edges[2].dashed).toBe(true);
+
+    // Rework arc sits cleanly in the dedicated right-hand lane
+    const nodeRightEdge = graph.nodes[1].x + graph.nodes[1].width;
     expect(graph.reworkArcs[0].label).toContain('第 1 轮');
+    expect(graph.reworkArcs[0].labelX).toBeGreaterThan(nodeRightEdge);
+    expect(graph.viewBoxWidth).toBeGreaterThan(graph.reworkArcs[0].labelX);
   });
 
-  it('falls back to a single node when stageSummaries is empty', () => {
+  it('falls back to a single vertical node when stageSummaries is empty', () => {
     const graph = buildTopologyGraph(
       makeReq({
         status: 'queued',
@@ -122,6 +178,7 @@ describe('topology-graph builder', () => {
       clickable: true,
     });
     expect(graph.reworkArcs).toHaveLength(0);
+    expect(graph.viewBoxWidth).toBe(264);
   });
 
   it('infers rework return arc when a completed review stage precedes a repeated earlier role', () => {
@@ -141,5 +198,26 @@ describe('topology-graph builder', () => {
     expect(graph.nodes[1].visualState).toBe('returned');
     expect(graph.reworkArcs).toHaveLength(1);
     expect(graph.reworkArcs[0].label).toContain('第 1 轮');
+  });
+
+  it('clamps, steps, and wheel-zooms topology scale within 50%-160%', () => {
+    expect(clampTopologyZoom(0.2)).toBe(0.5);
+    expect(clampTopologyZoom(2.5)).toBe(1.6);
+    expect(clampTopologyZoom(1.15)).toBe(1.15);
+    expect(clampTopologyZoom(Number.NaN)).toBe(1.0);
+
+    expect(stepTopologyZoom(1.0, 1)).toBe(1.1);
+    expect(stepTopologyZoom(1.0, -1)).toBe(0.9);
+    expect(stepTopologyZoom(0.5, -1)).toBe(0.5);
+    expect(stepTopologyZoom(1.6, 1)).toBe(1.6);
+
+    expect(computeWheelTopologyZoom(1.0, -120)).toBeGreaterThan(1.0);
+    expect(computeWheelTopologyZoom(1.0, 120)).toBeLessThan(1.0);
+    expect(computeWheelTopologyZoom(1.0, 0)).toBe(1.0);
+
+    expect(formatTopologyDuration(null, null)).toBeNull();
+    expect(
+      formatTopologyDuration('2026-01-01T00:00:00.000Z', '2026-01-01T01:05:00.000Z'),
+    ).toBe('1h 05m');
   });
 });
