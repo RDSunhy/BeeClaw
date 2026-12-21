@@ -42,6 +42,7 @@ import {
   computeStageRound,
   resolveEffectiveDeliveryMode,
 } from '../../../src/shared/delivery-policy';
+import { enhanceHtmlForIframePreview } from '../../../src/shared/html-template';
 import type {
   ConfirmCardPayload,
   MessageDto,
@@ -744,5 +745,32 @@ describe('Token optimization suite', () => {
 
     // Legacy HTML passes through untouched
     expect(await renderMarkdownToStandaloneHtmlWithShiki('Legacy', legacyHtml)).toBe(legacyHtml);
+  });
+
+  it('6. enhanceHtmlForIframePreview injects idempotent anchor-scroll guard cleanly', () => {
+    const htmlWithDollar =
+      '<!doctype html><html><body><p>price $100 $&</p><a href="#sec-1">Go</a><h2 id="sec-1">S1</h2></body></html>';
+    const enhanced = enhanceHtmlForIframePreview(htmlWithDollar);
+    expect(enhanced).toContain('data-beeclaw-anchor-fix="1"');
+    expect(enhanced).toContain('price $100 $&');
+    expect(enhanced.indexOf('data-beeclaw-anchor-fix="1"')).toBeLessThan(
+      enhanced.indexOf('</body>'),
+    );
+    // Idempotent: second call does not duplicate script
+    expect(enhanceHtmlForIframePreview(enhanced)).toBe(enhanced);
+
+    // Fallback when </body> is missing but </html> exists
+    const noBodyClose = '<html><a href="#a">A</a></html>';
+    const enhancedNoBody = enhanceHtmlForIframePreview(noBodyClose);
+    expect(enhancedNoBody).toContain('data-beeclaw-anchor-fix="1"');
+    expect(enhancedNoBody.indexOf('data-beeclaw-anchor-fix="1"')).toBeLessThan(
+      enhancedNoBody.indexOf('</html>'),
+    );
+
+    // Fallback when neither closing tag exists
+    const fragment = '<a href="#x">X</a><div id="x">target</div>';
+    expect(enhanceHtmlForIframePreview(fragment)).toContain('data-beeclaw-anchor-fix="1"');
+    // Original content stays untouched in empty case
+    expect(enhanceHtmlForIframePreview('')).toBe('');
   });
 });

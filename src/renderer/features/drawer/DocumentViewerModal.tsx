@@ -16,7 +16,11 @@ import {
   X,
 } from 'lucide-react';
 import { formatRoleWithAssignee } from '@shared/constants';
-import { isRawHtmlDocument, renderMarkdownToStandaloneHtml } from '@shared/html-template';
+import {
+  enhanceHtmlForIframePreview,
+  isRawHtmlDocument,
+  renderMarkdownToStandaloneHtml,
+} from '@shared/html-template';
 import { buildLiveHtmlReport } from '@renderer/utils/html-report-renderer';
 import { extractMarkdownToc } from '@renderer/utils/markdown-toc';
 import { MarkdownView } from '@renderer/components/common/MarkdownView';
@@ -190,6 +194,11 @@ export function DocumentViewerModal() {
     if (!docData || isHtmlView) return [];
     return extractMarkdownToc(docData.content);
   }, [docData, isHtmlView]);
+
+  const iframeSrcDoc = useMemo(() => {
+    if (!docData || !isHtmlView) return '';
+    return enhanceHtmlForIframePreview(renderedHtmlDoc || docData.content);
+  }, [docData, isHtmlView, renderedHtmlDoc]);
 
   if (!modal) return null;
 
@@ -415,7 +424,7 @@ export function DocumentViewerModal() {
                     data-testid="doc-viewer-html-iframe"
                     title={docData.title}
                     sandbox="allow-scripts"
-                    srcDoc={renderedHtmlDoc || docData.content}
+                    srcDoc={iframeSrcDoc}
                     className="w-full h-full border border-border-subtle rounded-[0.55rem] bg-bg-surface"
                   />
                 </div>

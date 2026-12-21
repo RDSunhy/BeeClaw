@@ -11,6 +11,31 @@ export interface RenderHtmlTemplateOptions {
   renderedMermaidBlocks?: ReadonlyMap<number, string>;
 }
 
+/**
+ * Injects an idempotent capture-phase link interceptor for sandboxed `srcDoc` iframe previews.
+ * In Electron/Chromium, `about:srcdoc` inherits the host base URL, so clicking `<a href="#id">`
+ * navigates the iframe away from `srcdoc` into a blank page unless intercepted locally.
+ */
+export function enhanceHtmlForIframePreview(html: string): string {
+  if (!html || html.includes('data-beeclaw-anchor-fix="1"')) {
+    return html;
+  }
+
+  const guardScript = `<script data-beeclaw-anchor-fix="1">(function(){document.addEventListener('click',function(e){var target=e.target;while(target&&target!==document&&target.tagName!=='A'){target=target.parentNode;}if(!target||target.tagName!=='A')return;var rawHref=target.getAttribute('href');if(!rawHref)return;var href=rawHref.trim();if(!href||/^javascript:/i.test(href))return;if(href.charAt(0)==='#'){e.preventDefault();if(href==='#'){window.scrollTo({top:0,behavior:'smooth'});return;}var rawId=href.slice(1);var decodedId=rawId;try{decodedId=decodeURIComponent(rawId);}catch(_){}var el=document.getElementById(decodedId)||document.getElementById(rawId);if(!el){var named=document.getElementsByName(decodedId);if(named&&named.length>0)el=named[0];}if(!el&&decodedId!==rawId){var namedRaw=document.getElementsByName(rawId);if(namedRaw&&namedRaw.length>0)el=namedRaw[0];}if(el&&typeof el.scrollIntoView==='function'){el.scrollIntoView({behavior:'smooth',block:'start'});}return;}e.preventDefault();},true);})();</script>`;
+
+  const bodyCloseIdx = html.search(/<\/body\s*>/i);
+  if (bodyCloseIdx >= 0) {
+    return `${html.slice(0, bodyCloseIdx)}${guardScript}${html.slice(bodyCloseIdx)}`;
+  }
+
+  const htmlCloseIdx = html.search(/<\/html\s*>/i);
+  if (htmlCloseIdx >= 0) {
+    return `${html.slice(0, htmlCloseIdx)}${guardScript}${html.slice(htmlCloseIdx)}`;
+  }
+
+  return `${html}${guardScript}`;
+}
+
 /** Detects legacy/explicit standalone raw HTML documents so they stay backward compatible. */
 export function isRawHtmlDocument(content: string): boolean {
   return /^\s*(?:<!doctype\s+html\b|<html\b)/i.test(content);
